@@ -1,0 +1,99 @@
+import React, { useState } from 'react'
+import { Camera, Pencil, Plus, X } from 'lucide-react'
+import { Button, Confirm, GlassCard, Notice, PhotoTile, Sheet, useAction } from '../components/ui.jsx'
+import { label, stockDays } from '../domain/medication.js'
+import { service } from '../services/api.js'
+import { photoData } from '../services/browser.js'
+import { useApp } from '../state/AppState.jsx'
+
+const blankIngredient = () => ({ name: '', strength: '', unit: 'mg' })
+const blankMedicine = () => ({ name: '', ingredients: [blankIngredient()], form: '', release: '', times: ['08:00'], quantity: '1', stock: '', photo: '' })
+
+function MedicineForm({ medicine, onClose }) {
+  const { run, demo } = useApp()
+  const { act, pending, error } = useAction()
+  const [draft, setDraft] = useState(() => medicine ?? blankMedicine())
+  const [review, setReview] = useState(false)
+  const [reviewed, setReviewed] = useState(false)
+  const change = (key, value) => setDraft(current => ({ ...current, [key]: value }))
+  const setAt = (field, index, value) => change(field, draft[field].map((item, i) => index === i ? value : item))
+  const removeAt = (field, index) => change(field, draft[field].filter((_, i) => index !== i))
+  async function extract() {
+    const fields = await service.extract({ image: draft.photo })
+    setDraft(current => ({ ...current, name: fields.name ?? '', ingredients: fields.ingredients?.length ? fields.ingredients : [blankIngredient()], form: fields.form ?? '', release: fields.release ?? '' }))
+    setReview(true)
+    setReviewed(false)
+  }
+  return <Sheet title={medicine ? 'Edit medicine' : 'Register medicine'} onClose={() => { if (!pending) onClose() }}>
+    <form className="form-stack" onSubmit={event => {
+      event.preventDefault()
+      act(async () => {
+        if (review && !reviewed) throw new Error('Review the extracted label fields before saving.')
+        if (new Set(draft.times).size !== draft.times.length) throw new Error('Enter different times for each scheduled dose.')
+        const ingredients = draft.ingredients.map(item => ({ ...item, name: item.name.trim(), unit: item.unit.trim() }))
+        const identity = { name: draft.name.trim(), form: draft.form.trim(), release: draft.release.trim() }
+        if (Object.values(identity).some(value => !value) || ingredients.some(item => !item.name || !item.unit)) throw new Error('Complete every medicine identity field.')
+        await run('mutate', 'medicine', { ...draft, ...identity, ingredients, times: [...draft.times].sort() })
+        onClose()
+      })
+    }}>
+      <div className="media-row"><PhotoTile medicine={draft} /><label>Reference photograph<input type="file" accept="image/*" disabled={pending} onChange={event => {
+        const file = event.target.files[0]
+        if (file) act(async () => change('photo', await photoData(file)))
+      }} /></label></div>
+      <div className="actions">
+        <Button variant="soft" disabled={!draft.photo || pending} onClick={() => act(extract)}><Camera size={18} />{demo ? 'Simulate photo extraction' : 'Extract from photo'}</Button>
+        {draft.photo && <Button variant="soft" disabled={pending} onClick={() => change('photo', '')}>Remove photo</Button>}
+      </div>
+      {review && <Notice>{demo ? 'Sample extraction uses fictional fields. Review and replace them with the label details.' : 'Review the extracted fields against the original label.'}</Notice>}
+      <label>Medicine name<input required value={draft.name} onChange={event => change('name', event.target.value)} /></label>
+      <fieldset><legend>Active ingredients</legend>{draft.ingredients.map((ingredient, index) => <div className="ingredient-grid" key={index}>
+        {[['name', 'Ingredient', 'text'], ['strength', 'Strength', 'number'], ['unit', 'Unit', 'text']].map(([key, title, type]) =>
+          <label key={key}>{title}<input required type={type} min={type === 'number' ? '0.000001' : undefined} step={type === 'number' ? 'any' : undefined} value={ingredient[key]} onChange={event => setAt('ingredients', index, { ...ingredient, [key]: event.target.value })} /></label>)}
+        {draft.ingredients.length > 1 && <Button className="icon-button" variant="soft" aria-label={'Remove ingredient ' + (index + 1)} onClick={() => removeAt('ingredients', index)}><X size={17} /></Button>}
+      </div>)}
+      <Button variant="soft" onClick={() => change('ingredients', [...draft.ingredients, blankIngredient()])}><Plus size={17} />Add ingredient</Button></fieldset>
+      <div className="form-pair"><label>Formulation<input required placeholder="e.g. Tablet" value={draft.form} onChange={event => change('form', event.target.value)} /></label>
+        <label>Release<input required placeholder="e.g. Immediate release" value={draft.release} onChange={event => change('release', event.target.value)} /></label></div>
+      <fieldset><legend>Daily schedule</legend>{draft.times.map((time, index) => <div className="schedule-input" key={index}>
+        <label>Time {index + 1}<input required type="time" value={time} onChange={event => setAt('times', index, event.target.value)} /></label>
+        {draft.times.length > 1 && <Button className="icon-button" variant="soft" aria-label={'Remove time ' + (index + 1)} onClick={() => removeAt('times', index)}><X size={17} /></Button>}
+      </div>)}<Button variant="soft" onClick={() => change('times', [...draft.times, ''])}><Plus size={17} />Add time</Button></fieldset>
+      <div className="form-pair"><label>Units per dose<input required type="number" min="0.01" step="any" value={draft.quantity} onChange={event => change('quantity', event.target.value)} /></label>
+        <label>Stock units (optional)<input type="number" min="0" step="any" value={draft.stock} onChange={event => change('stock', event.target.value)} /></label></div>
+      {review && <label className="toggle"><input type="checkbox" required checked={reviewed} onChange={event => setReviewed(event.target.checked)} />I verified the medicine identity fields against the label.</label>}
+      <Notice>{error}</Notice>
+      <Button disabled={pending} type="submit">{pending ? 'Please wait…' : 'Save medicine'}</Button>
+    </form>
+  </Sheet>
+}
+
+function MedicineRow({ medicine, onEdit, onArchive }) {
+  const days = stockDays(medicine)
+  const scale = Math.max(7, days ?? 0)
+  return <GlassCard className="medicine-row stack">
+    <div className="media-row"><PhotoTile medicine={medicine} /><div><h2>{medicine.name}</h2><small>{label(medicine)}</small><p>{medicine.times.join(' · ')}</p></div>
+      {onEdit && <Button className="icon-button" variant="soft" aria-label={'Edit ' + medicine.name} onClick={onEdit}><Pencil size={19} /></Button>}</div>
+    {days !== null && <div><progress max={scale} value={days} aria-label={medicine.name + ' estimated days of stock'} /><small>{medicine.stock} units · {days} estimated days remaining</small></div>}
+    {onArchive && <Button className="outline-button" variant="soft" onClick={onArchive}>Discontinue</Button>}
+  </GlassCard>
+}
+
+export default function Medicines() {
+  const { data, run } = useApp()
+  const [edit, setEdit] = useState(null)
+  const [archive, setArchive] = useState(null)
+  if (!data.patient) return <GlassCard className="stack"><h2>No patient yet</h2><p>Create a patient profile before adding medicines.</p><Button to="/patient-setup">Set up patient</Button></GlassCard>
+  const active = data.medicines.filter(item => !item.archived)
+  const archived = data.medicines.filter(item => item.archived)
+  return <div className="stack medicines-screen">
+    {!active.length && <GlassCard><h2>No active medicines</h2><p>Use the add button to register a medicine and its schedule.</p></GlassCard>}
+    {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => setEdit(medicine)} onArchive={() => setArchive(medicine)} />)}
+    {archived.length > 0 && <section className="stack"><h2>Archived medicines</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}
+    <Button variant="accent" className="fab icon-button" aria-label="Add medicine" onClick={() => setEdit('new')}><Plus size={29} /></Button>
+    {edit && <MedicineForm medicine={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+    {archive && <Confirm title={'Discontinue ' + archive.name + '?'} onClose={() => setArchive(null)} onConfirm={() => run('mutate', 'archive', { id: archive.id })}>
+      Future reminders will end. Previous dose records will stay in the calendar.
+    </Confirm>}
+  </div>
+}
