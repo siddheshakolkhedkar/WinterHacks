@@ -2,3 +2,22 @@ node_modules/
 dist/
 .env*
 !.env.example
+
+# Backend
+/backend/.venv/
+/backend/venv/
+/backend/.secrets/
+/backend/**/*.pem
+/backend/**/*.key
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+/backend/build/
+/backend/*.egg-info/
+/backend/**/*.db
+/backend/**/*.sqlite
+/backend/**/*.sqlite3
