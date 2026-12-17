@@ -11,6 +11,7 @@ export default function Settings() {
   const { data, preferences, install, setInstall, run, demo, locale, t } = useApp()
   const { act, pending, error } = useAction()
   const [confirm, setConfirm] = useState('')
+  const [unlinkId, setUnlinkId] = useState(null)
   const [instructions, setInstructions] = useState(false)
   const navigate = useNavigate()
   const role = data.session.role
@@ -24,7 +25,9 @@ export default function Settings() {
     <GlassCard className="stack"><h2><Users size={20} />{t('Caregiver relationship')}</h2>
       <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name) : t('No caregiver linked')}</p>
       <div className="actions">
-        {data.patient?.linked && <Button variant="soft" onClick={() => setConfirm('unlink')}>{t('Unlink')}</Button>}
+        {data.patient?.linked && <Button variant="soft" onClick={() => {
+          setUnlinkId(data.patient.linkId); setConfirm('unlink')
+        }}>{t('Unlink')}</Button>}
         {role === 'caregiver' && <Button variant="soft" to="/patient-setup">{t('Manage patient')}</Button>}
         {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/medicines">{t('Medicines')}</Button>}
         {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Enter pairing code')}</Button>}
@@ -70,7 +73,7 @@ export default function Settings() {
     <Notice>{error}</Notice>
     {confirm && <Confirm title={confirm === 'unlink' ? 'Unlink this relationship?' : 'Log out?'} onClose={() => setConfirm('')}
       onConfirm={async () => {
-        if (confirm === 'unlink') await run('mutate', 'unlink', {})
+        if (confirm === 'unlink') await run('unlink', unlinkId)
         else { await run('signOut'); navigate('/start', { replace: true }) }
       }}>{confirm === 'unlink' ? 'This ends caregiver access to the linked patient workspace.' : null}</Confirm>}
   </div>

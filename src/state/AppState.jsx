@@ -11,20 +11,73 @@ export function AppProvider({ children }) {
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => new Date())
   const [install, setInstall] = useState(null)
+  const [issuedInvite, setIssuedInvite] = useState(null)
+  const snapshot = useRef(null)
   const queue = useRef(Promise.resolve())
   const shown = useRef(new Set())
   const run = useCallback((method, ...args) => {
     const result = queue.current.then(async () => {
-      const next = await service[method](...args)
-      setData(next)
-      setError('')
-      return next
+      function update(next) {
+        snapshot.current = next
+        setData(next)
+        setError('')
+        setIssuedInvite(current => {
+          if (!current || !next.session || next.session.id !== current.sessionId) return null
+          if (next.patient?.id !== current.patientId || demo) return current
+          return next.invitations.some(invite => invite.id === current.secret.id && invite.status === 'valid') ? current : null
+        })
+      }
+      try {
+        if (method === 'refresh') {
+          if (!snapshot.current?.session) return snapshot.current
+          const id = snapshot.current.patient?.id
+          try {
+            update(await service.load(id))
+          } catch (failure) {
+            if (!id || ![401, 404].includes(failure.status)) throw failure
+            update(await service.load())
+          }
+          return snapshot.current
+        }
+        const response = await service[method](...args)
+        const next = method === 'createInvitation' ? response.workspace : response
+        update(next)
+        if (method === 'createInvitation') {
+          setIssuedInvite({ sessionId: next.session?.id, patientId: next.patient?.id, secret: response.invitation })
+        } else if (['authenticate', 'accept', 'signOut', 'demo', 'revokeInvitation'].includes(method)) {
+          setIssuedInvite(null)
+        }
+        return next
+      } catch (failure) {
+        if (!demo && failure.status === 401 && method !== 'authenticate' && snapshot.current?.session) {
+          const signedOut = { ...snapshot.current, session: null, patient: null, caregiver: null,
+            invitations: [], medicines: [], records: {}, alerts: [] }
+          update(signedOut)
+          setIssuedInvite(null)
+        }
+        throw failure
+      }
     })
     queue.current = result.catch(() => {})
     return result
   }, [])
   const load = useCallback(() => run('load').catch(failure => setError(failure.message)), [run])
   useEffect(() => { load() }, [load])
+  const hasSession = Boolean(data?.session)
+  const awaitingPatient = data?.session?.role === 'caregiver' && data.invitations.some(invite =>
+    invite.status === 'valid' && invite.expires > now.getTime())
+  useEffect(() => {
+    if (demo || !hasSession) return
+    function refresh() {
+      if (document.visibilityState !== 'hidden') run('refresh').catch(() => {})
+    }
+    window.addEventListener('focus', refresh)
+    const timer = awaitingPatient ? setInterval(refresh, 15000) : undefined
+    return () => {
+      window.removeEventListener('focus', refresh)
+      clearInterval(timer)
+    }
+  }, [hasSession, awaitingPatient, run])
   useEffect(() => {
     const refresh = () => setNow(new Date())
     const timer = setInterval(refresh, 15000)
@@ -73,7 +126,9 @@ export function AppProvider({ children }) {
       }).catch(() => {})
     }
   }, [data, doses, locale, now, preferences, run, t])
-  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo }}>{children}</Context.Provider>
+  const invitationSecret = issuedInvite && data?.session && issuedInvite.sessionId === data.session.id
+    && issuedInvite.patientId === data.patient?.id ? issuedInvite.secret : null
+  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
 }
 
 export const useApp = () => useContext(Context)

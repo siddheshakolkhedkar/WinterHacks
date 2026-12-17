@@ -58,6 +58,12 @@ export const mockService = {
     workspace.session = null
     return snapshot()
   },
+  async savePatient(data) { return this.mutate('patient', data) },
+  async createInvitation() {
+    const updated = await this.mutate('invite', {})
+    return { workspace: updated, invitation: updated.invitations.at(-1) }
+  },
+  async unlink() { return this.mutate('unlink', {}) },
   async invitation(token) {
     const invite = [...workspace.invitations, ...accounts.flatMap(account => account.data === workspace ? [] : account.data.invitations)]
       .find(item => item.token === token || item.code === token.toUpperCase())
@@ -106,7 +112,7 @@ export const mockService = {
         const token = id()
         workspace.invitations.push({
           token, code: token.slice(0, 8).toUpperCase(), caregiver: workspace.caregiver.name,
-          expires: Date.now() + 30 * 60000,
+          expires: Date.now() + 24 * 60 * 60000,
         })
         break
       }

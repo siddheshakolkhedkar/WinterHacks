@@ -6,9 +6,12 @@ from app.models.care import ColdWaveEvent
 from app.models.doses import DoseRecord, ScanRecord
 from app.models.medicines import MedicationSchedule, Medicine, MedicineImage, Prescription
 from app.models.notifications import Notification, PushSubscription
+from app.models.security import AuthRateLimit, AuthSession
 
 __all__ = [
     "Base",
+    "AuthRateLimit",
+    "AuthSession",
     "CaregiverLink",
     "ColdWaveEvent",
     "DoseRecord",

@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     database_url: SecretStr | None = None
     jwt_secret_key: SecretStr | None = None
+    invitation_hash_key: SecretStr | None = None
+    auth_session_minutes: int = Field(default=480, ge=5, le=10080)
+    auth_cookie_samesite: Literal["lax", "strict"] = "lax"
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None
     aws_region: str | None = None

@@ -74,7 +74,7 @@ class PatientInvitation(UUIDPrimaryKey, CreatedAt, Base):
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patient_profiles.id", ondelete="RESTRICT"), index=True)
     caregiver_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     token_hash: Mapped[str] = mapped_column(String(255), unique=True)
-    pairing_code_hash: Mapped[str] = mapped_column(String(255), index=True)
+    pairing_code_hash: Mapped[str] = mapped_column(String(255), index=True, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

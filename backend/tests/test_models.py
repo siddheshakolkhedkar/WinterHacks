@@ -23,9 +23,11 @@ TABLES = {
 def test_postgresql_models_register_and_preserve_history() -> None:
     configure_mappers()
 
-    assert set(Base.metadata.tables) == TABLES
-    assert {mapper.local_table.name for mapper in Base.registry.mappers} == TABLES
-    for table in Base.metadata.tables.values():
+    expected = TABLES | {"auth_sessions", "auth_rate_limits"}
+    assert set(Base.metadata.tables) == expected
+    assert {mapper.local_table.name for mapper in Base.registry.mappers} == expected
+    for name in TABLES | {"auth_sessions"}:
+        table = Base.metadata.tables[name]
         assert tuple(table.primary_key.columns.keys()) == ("id",)
         assert isinstance(table.c.id.type, Uuid) and table.c.id.type.as_uuid
         for column in table.columns:
@@ -68,7 +70,7 @@ def test_initial_migration_renders_postgresql_schema(monkeypatch) -> None:
     monkeypatch.setattr(app.database, "get_database_url", lambda: URL.create("postgresql+psycopg2"))
     output = StringIO()
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"), output_buffer=output)
-    command.upgrade(config, "head", sql=True)
+    command.upgrade(config, "20261217_01", sql=True)
     upgrade = output.getvalue()
 
     assert set(re.findall(r"CREATE TABLE (\w+) \(", upgrade)) == TABLES | {"alembic_version"}
@@ -82,5 +84,5 @@ def test_initial_migration_renders_postgresql_schema(monkeypatch) -> None:
 
     output.seek(0)
     output.truncate()
-    command.downgrade(config, "head:base", sql=True)
+    command.downgrade(config, "20261217_01:base", sql=True)
     assert set(re.findall(r"DROP TYPE (\w+)", output.getvalue())) == enum_names

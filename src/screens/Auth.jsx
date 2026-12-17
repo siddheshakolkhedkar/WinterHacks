@@ -33,13 +33,16 @@ export function Auth({ role }) {
     <GlassCard>
       <div className="segments" aria-label="Account action">
         {[['login', 'Log in'], ['register', 'Create account'], ...(role === 'patient' ? [['pair', 'Pairing code']] : [])].map(([key, text]) =>
-          <button type="button" key={key} aria-pressed={mode === key} onClick={() => { setMode(key); setError('') }}>{text}</button>)}
+          <button type="button" key={key} aria-pressed={mode === key} disabled={pending} onClick={() => { setMode(key); setError('') }}>{text}</button>)}
       </div>
       <form key={mode} className="form-stack" onSubmit={submit}>
-        {mode === 'pair' ? <label>Temporary pairing code<input name="token" required autoCapitalize="characters" placeholder="Enter the code" /></label> : <>
+        {mode === 'pair' ? <PairingCodeField name="token" /> : <>
           {mode === 'register' && <label>Your name<input name="name" required autoComplete="name" /></label>}
-          <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-          {(!demo || role === 'caregiver') && <label>{demo ? 'Demo password' : 'Password'}<input name="password" type="password" required autoComplete={demo ? 'off' : mode === 'register' ? 'new-password' : 'current-password'} /></label>}
+          <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
+          {(!demo || role === 'caregiver') && <label>{demo ? 'Demo password' : 'Password'}<input name="password" type="password" required
+            minLength={!demo && mode === 'register' ? 12 : undefined} maxLength={128}
+            autoComplete={demo ? 'off' : mode === 'register' ? 'new-password' : 'current-password'} />
+            {!demo && mode === 'register' && <small>Use at least 12 characters.</small>}</label>}
         </>}
         <Notice>{error}</Notice>
         <Button type="submit" disabled={pending}>{pending ? 'Please wait…' : { login: 'Log in', register: 'Create account', pair: 'Find invitation' }[mode]} <ArrowRight size={17} /></Button>
@@ -51,30 +54,63 @@ export function Auth({ role }) {
   </Shell>
 }
 
+export function PairingCodeField({ name }) {
+  const { demo } = useApp()
+  return <label>Temporary pairing code<input name={name} required autoComplete="off"
+    inputMode={demo ? undefined : 'numeric'} pattern={demo ? undefined : '[0-9]{6}'}
+    maxLength={demo ? 8 : 6} autoCapitalize={demo ? 'characters' : 'none'}
+    placeholder={demo ? 'Enter the code' : 'Enter the six-digit code'} /></label>
+}
+
+const invitationMessages = {
+  invalid: 'This invitation is invalid or has been revoked.',
+  expired: 'This invitation has expired. Ask your caregiver for a new one.',
+  used: 'This invitation has already been used.',
+}
+
 export function Invitation() {
   const { token } = useParams()
-  const { run, demo } = useApp()
+  const { run, demo, data, error: workspaceError, load } = useApp()
   const navigate = useNavigate()
-  const [invite, setInvite] = useState(null)
+  const [lookup, setLookup] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const { act, pending, error } = useAction()
+  const invite = lookup?.token === token && lookup.attempt === attempt ? lookup.result : null
+  const signedIn = !demo && Boolean(data?.session)
   useEffect(() => {
     let active = true
-    setInvite(null)
-    service.invitation(token).then(result => { if (active) setInvite(result) }).catch(() => { if (active) setInvite({ status: 'error' }) })
+    const save = result => { if (active) setLookup({ token, attempt, result }) }
+    service.invitation(token).then(save).catch(failure => save({ status: 'error', message: failure.message }))
     return () => { active = false }
   }, [token, attempt])
-  const messages = { invalid: 'This invitation could not be found.', expired: 'This invitation has expired. Ask your caregiver for a new one.', used: 'This invitation has already been used or replaced.', error: 'The invitation could not be loaded.' }
+  async function join() {
+    try {
+      await run('accept', token)
+      navigate('/patient', { replace: true })
+    } catch (failure) {
+      if (Object.hasOwn(invitationMessages, failure.invitationStatus)) {
+        setLookup({ token, attempt, result: { status: failure.invitationStatus } })
+        return
+      }
+      if (demo) setAttempt(attempt + 1)
+      throw failure
+    }
+  }
   return <Shell plain title="Caregiver invitation" back="/auth/patient">
     {!invite ? <GlassCard><p role="status">Checking invitation…</p></GlassCard> : invite.status !== 'valid' ?
-      <GlassCard className="notice"><h2>{messages[invite.status]}</h2>{invite.status === 'error' && <Button variant="soft" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}</GlassCard> :
+      <GlassCard className="notice stack"><h2>{invitationMessages[invite.status] || invite.message || 'The invitation could not be loaded.'}</h2>
+        {invite.status === 'error' && <Button variant="soft" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}</GlassCard> :
       <GlassCard className="stack"><h2>Join {invite.caregiver}</h2>
         <p>Your caregiver will be able to manage your medicine schedule and view your dose history and alerts. You can unlink in Settings.</p>
         {demo && <p className="form-note">Demo invitation · This pairing is simulated within this tab.</p>}
+        {!demo && !data && (workspaceError ?
+          <><Notice>{workspaceError}</Notice><Button variant="soft" onClick={load}>Retry session check</Button></> :
+          <p role="status">Checking your session…</p>)}
+        {signedIn && <p>Sign out to join with a new patient account. Your existing profile will stay with your current account.</p>}
         <Notice>{error}</Notice>
-        <Button disabled={pending} onClick={() => act(async () => {
-          try { await run('accept', token); navigate('/patient', { replace: true }) } catch (failure) { setAttempt(attempt + 1); throw failure }
-        })}>Accept and join <ArrowRight size={17} /></Button>
+        {signedIn ?
+          <Button variant="soft" disabled={pending} onClick={() => act(() => run('signOut'))}>{pending ? 'Signing out…' : 'Sign out to continue'}</Button> :
+          <Button disabled={pending || (!demo && !data)} onClick={() => act(join)}>{pending ? 'Joining…' : 'Accept and join'} <ArrowRight size={17} /></Button>}
       </GlassCard>}
   </Shell>
 }

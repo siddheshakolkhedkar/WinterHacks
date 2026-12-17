@@ -11,7 +11,7 @@ import './styles/global.css'
 import { Button, GlassCard, Notice } from './components/ui.jsx'
 import Landing from './landing/Landing.jsx'
 import { Shell } from './layouts/Shell.jsx'
-import { Auth, Invitation, RoleChoice } from './screens/Auth.jsx'
+import { Auth, Invitation, PairingCodeField, RoleChoice } from './screens/Auth.jsx'
 import Calendar from './screens/Calendar.jsx'
 import Caregiver, { PatientSetup } from './screens/Caregiver.jsx'
 import CheckScreen from './screens/Check.jsx'
@@ -48,7 +48,7 @@ function Pair() {
     event.preventDefault()
     const token = new FormData(event.currentTarget).get('code').trim()
     if (token) navigate('/invite/' + encodeURIComponent(token))
-  }}><label>Temporary pairing code<input name="code" required autoCapitalize="characters" /></label><Button type="submit">Find invitation</Button></form></GlassCard></Shell>
+  }}><PairingCodeField name="code" /><Button type="submit">Find invitation</Button></form></GlassCard></Shell>
 }
 
 function App() {
