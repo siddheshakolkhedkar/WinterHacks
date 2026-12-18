@@ -66,7 +66,14 @@ class ReferenceStorage:
                 "aws_secret_access_key": secret.get_secret_value(),
                 "aws_session_token": token.get_secret_value() if token else None,
             }
-        return boto3.client("s3", region_name=self.settings.aws_region, config=Config(signature_version="s3v4"), **credentials)
+        region = self.settings.aws_region
+        return boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+            **credentials,
+        )
 
     def key(self, patient_id: UUID, medicine_id: UUID, image_id: UUID, extension: str) -> str:
         return f"patients/{patient_id}/medicines/{medicine_id}/images/{image_id}.{extension}"

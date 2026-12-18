@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -174,6 +175,24 @@ def test_s3_client_uses_signature_v4(monkeypatch):
     assert storage.client is factory.return_value
     assert factory.call_args.kwargs["config"].signature_version == "s3v4"
     assert factory.call_args.kwargs["region_name"] == "ap-south-1"
+
+
+def test_presigned_reference_url_uses_regional_bucket_host(monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "https://s3.amazonaws.com")
+    storage = ReferenceStorage(Settings(
+        _env_file=None, aws_region="ap-southeast-2", s3_bucket_name="test-private",
+        aws_access_key_id="test-access", aws_secret_access_key="test-secret", aws_session_token="test-token",
+    ))
+
+    url = urlsplit(storage.presign("patients/reference.jpg"))
+    query = parse_qs(url.query)
+    assert url.scheme == "https"
+    assert url.hostname == "test-private.s3.ap-southeast-2.amazonaws.com"
+    assert url.path == "/patients/reference.jpg"
+    assert query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
+    assert query["X-Amz-Credential"][0].split("/")[2:] == ["ap-southeast-2", "s3", "aws4_request"]
+    assert query["X-Amz-Expires"] == ["900"]
+    assert query["X-Amz-Security-Token"] == ["test-token"]
 
 
 def test_images_primary_authorized_urls_and_workspace(clients, postgres_sessions, s3):
