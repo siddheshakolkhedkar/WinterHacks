@@ -59,6 +59,7 @@ class DoseItem(BaseModel):
     confirmed_at: datetime | None = None
     notes: str | None = None
     repeat_reminder_due_at: datetime | None = None
+    snoozed_until: datetime | None = None
     medicine_identity_snapshot: dict[str, Any]
     reference_images: list[ReferenceImageSummary] = Field(default_factory=list)
 

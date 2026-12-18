@@ -8,7 +8,7 @@ import { notificationPermission, speak } from '../services/browser.js'
 import { useApp } from '../state/AppState.jsx'
 
 export default function Settings() {
-  const { data, preferences, install, setInstall, run, demo, locale, t } = useApp()
+  const { data, preferences, install, setInstall, run, demo, setPushEnabled, locale, t } = useApp()
   const { act, pending, error } = useAction()
   const [confirm, setConfirm] = useState('')
   const [unlinkId, setUnlinkId] = useState(null)
@@ -45,18 +45,23 @@ export default function Settings() {
     <GlassCard className="stack"><h2><Bell size={20} />{t('Notification preferences')}</h2>
       <label className="toggle"><input type="checkbox" disabled={pending} checked={preferences.notifications} onChange={event => {
         const checked = event.target.checked
-        act(async () => { if (checked) await notificationPermission(); await change({ notifications: checked }) })
+        act(async () => {
+          if (!demo) return setPushEnabled(checked)
+          if (checked) await notificationPermission()
+          await change({ notifications: checked })
+        })
       }} />{t('Browser notifications')}</label>
       <label className="toggle"><input type="checkbox" disabled={pending} checked={preferences.speech} onChange={event => {
         const speech = event.target.checked
         act(() => change({ speech }))
       }} />{t('Spoken reminders')}</label>
       {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Spoken reminders'), locale))}>{t('Test spoken playback')}</Button>}
-      <small>{t('Reminder playback and notifications depend on browser support and an open app.')}</small>
+      <small>{t(demo ? 'Reminder playback and notifications depend on browser support and an open app.' : 'Browser notifications require a supported browser.')}</small>
     </GlassCard>
     <GlassCard className="stack cold-card"><h2><Snowflake size={20} />{t('Cold Wave Care')}</h2>
-      <label>{t('Activation')}<select value={preferences.mode} disabled={pending} onChange={event => { const mode = event.target.value; act(() => change({ mode })) }}>
+      <label>{t('Activation')}<select value={preferences.mode} disabled={pending || !demo} onChange={event => { const mode = event.target.value; act(() => change({ mode })) }}>
         <option value="normal">{t('Normal')}</option><option value="weather">{t('Weather-triggered')}</option>{demo && <option value="cold">{t('Simulated cold wave')}</option>}{demo && <option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} min</option>}
+        {!demo && <option value="cold_wave">{t(preferences.cold_wave_source === 'simulation' ? 'Simulated cold wave' : 'Cold Wave Care')}</option>}
       </select></label>
       {preferences.mode === 'weather' && demo && <small>Live weather activation will be available with the backend.</small>}
       {[['stock', 'Early stock warnings'], ['warm', 'Keep-warm message']].map(([key, name]) => <label className="toggle" key={key}>
@@ -70,7 +75,7 @@ export default function Settings() {
         await run('mutate', 'sample-role', { role: other }); navigate('/' + other)
       })}>View this sample as {role === 'patient' ? 'caregiver' : 'patient'}</Button>}
     </GlassCard>}
-    <Notice>{error}</Notice>
+    <Notice>{t(error)}</Notice>
     {confirm && <Confirm title={confirm === 'unlink' ? 'Unlink this relationship?' : 'Log out?'} onClose={() => setConfirm('')}
       onConfirm={async () => {
         if (confirm === 'unlink') await run('unlink', unlinkId)

@@ -50,22 +50,3 @@ export function extractedLabel(identity) {
 export function expectedLabel(medicine) {
   return [medicine.name, label(medicine), medicine.form, medicine.release].filter(Boolean).join(' · ')
 }
-
-const doseClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-
-export function checkDose(record, medicines, now) {
-  const starts = Date.parse(record.scheduled_at)
-  if (!isUuid(record.id) || !Number.isFinite(starts) || record.status === 'cancelled') return null
-  const snapshot = record.medicine_identity_snapshot ?? {}
-  const catalog = medicines.find(medicine => medicine.id === record.medicine_id)
-  const ingredients = Array.isArray(snapshot.ingredients) ? snapshot.ingredients : []
-  return {
-    id: record.id, doseRecordId: record.id, day: record.local_date, time: doseClock.format(starts), starts,
-    status: record.status === 'pending' ? (starts > now ? 'upcoming' : 'due') : record.status,
-    medicine: {
-      id: record.medicine_id,
-      name: snapshot.brand_name || snapshot.generic_label || snapshot.composition_text || catalog?.name || '',
-      ingredients, form: snapshot.formulation || '', release: [...new Set(ingredients.map(item => item.release_type).filter(Boolean))].join(' / '),
-    },
-  }
-}

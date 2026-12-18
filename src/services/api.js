@@ -99,9 +99,18 @@ export function createApiService({
     createSchedule: body => request('/schedules', { method: 'POST', body }),
     editSchedule: (id, body) => request(schedule(id), { method: 'PATCH', body }),
     archiveSchedule: id => request(schedule(id), { method: 'DELETE' }),
-    todayDoses: () => request('/doses/today'),
-    getDose: id => request(dose(id)),
-    recordDose: (id, status) => request(dose(id) + (status === 'taken' ? '/confirm' : '/skip'), { method: 'POST', body: {} }),
+    todayDoses: patientId => request('/doses/today' + (patientId ? '?' + new URLSearchParams({ patient_id: patientId }) : '')),
+    doseDetail: id => request(dose(id)),
+    confirmDose: (id, body = {}) => request(dose(id) + '/confirm', { method: 'POST', body }),
+    skipDose: (id, body = {}) => request(dose(id) + '/skip', { method: 'POST', body }),
+    snoozeDose: (id, durationMinutes = 10) => request(dose(id) + '/snooze', { method: 'POST', body: { duration_minutes: durationMinutes } }),
+    doseCalendar: (patientId, year, month) => request('/doses/calendar?' + new URLSearchParams({ patient_id: patientId, year, month })),
+    doseHistory: (patientId, day, offset = 0) => request('/doses/history?' + new URLSearchParams({
+      patient_id: patientId, start_date: day, end_date: day, limit: 500, offset,
+    })),
+    pushPublicKey: () => request('/push/public-key'),
+    subscribePush: body => request('/push/subscribe', { method: 'POST', body }),
+    unsubscribePush: endpoint => request('/push/unsubscribe', { method: 'POST', body: { endpoint } }),
     mutate: unavailable,
     async scan({ file, target }) {
       const fields = Object.entries(target ?? {})

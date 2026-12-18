@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { dateKey, getDoses, policy } from '../domain/medication.js'
+import { dateKey, getDoses, istDateKey, mapBackendDose, policy } from '../domain/medication.js'
 import { translate } from '../i18n/index.js'
 import { demo, service } from '../services/api.js'
 import { speak } from '../services/browser.js'
+import { subscribeToPush, syncPushSubscription, unsubscribeFromPush } from '../services/pushNotifications.js'
 
 const Context = createContext()
 
@@ -12,9 +13,52 @@ export function AppProvider({ children }) {
   const [now, setNow] = useState(() => new Date())
   const [install, setInstall] = useState(null)
   const [issuedInvite, setIssuedInvite] = useState(null)
+  const [todayDoses, setTodayDoses] = useState(null)
+  const [dosesLoading, setDosesLoading] = useState(false)
+  const [dosesError, setDosesError] = useState('')
+  const [lastStockUpdate, setLastStockUpdate] = useState(null)
+  const [pushSession, setPushSession] = useState(null)
   const snapshot = useRef(null)
   const queue = useRef(Promise.resolve())
   const shown = useRef(new Set())
+  const doseSeq = useRef(0)
+
+  const syncTodayDoses = useCallback(async patientId => {
+    if (demo || !patientId) {
+      doseSeq.current += 1
+      setTodayDoses(null)
+      setDosesLoading(false)
+      setDosesError('')
+      return null
+    }
+    const seq = ++doseSeq.current
+    setDosesLoading(true)
+    try {
+      const res = await service.todayDoses(patientId)
+      if (seq === doseSeq.current) {
+        setTodayDoses(res)
+        setDosesError('')
+      }
+      return res
+    } catch (failure) {
+      if (seq === doseSeq.current) {
+        if (failure.status === 401 && snapshot.current?.session) {
+          const signedOut = { ...snapshot.current, session: null, patient: null, caregiver: null,
+            invitations: [], medicines: [], records: {}, alerts: [] }
+          snapshot.current = signedOut
+          setData(signedOut)
+          setTodayDoses(null)
+          setLastStockUpdate(null)
+          setIssuedInvite(null)
+        } else {
+          setDosesError(failure.message || 'Could not load today’s doses.')
+        }
+      }
+      return null
+    } finally {
+      if (seq === doseSeq.current) setDosesLoading(false)
+    }
+  }, [])
   const run = useCallback((method, ...args) => {
     const result = queue.current.then(async () => {
       function update(next) {
@@ -37,8 +81,25 @@ export function AppProvider({ children }) {
             if (!id || ![401, 404].includes(failure.status)) throw failure
             update(await service.load())
           }
+          if (!demo) await syncTodayDoses(snapshot.current?.patient?.id)
           return snapshot.current
         }
+        if (['confirmDose', 'skipDose', 'snoozeDose'].includes(method)) {
+          const response = await service[method](...args)
+          if (response?.dose) {
+            setTodayDoses(current => current && {
+              ...current, doses: current.doses.map(item => item.id === response.dose.id ? response.dose : item),
+            })
+          }
+          if (response?.stock_update) setLastStockUpdate(response.stock_update)
+          if (snapshot.current?.patient?.id) {
+            await syncTodayDoses(snapshot.current.patient.id)
+            const refreshed = await service.load(snapshot.current.patient.id).catch(() => null)
+            if (refreshed) update(refreshed)
+          }
+          return response
+        }
+        if (!demo && method === 'signOut') await unsubscribeFromPush().catch(() => {})
         const response = await service[method](...args)
         const next = method === 'createInvitation' ? response.workspace : response
         update(next)
@@ -47,12 +108,24 @@ export function AppProvider({ children }) {
         } else if (['authenticate', 'accept', 'signOut', 'demo', 'revokeInvitation'].includes(method)) {
           setIssuedInvite(null)
         }
+        if (method === 'signOut' || !next.session) {
+          doseSeq.current += 1
+          setTodayDoses(null)
+          setDosesError('')
+          setLastStockUpdate(null)
+        } else if (!demo && ['load', 'authenticate', 'accept', 'savePatient'].includes(method)) {
+          await syncTodayDoses(next.patient?.id)
+        }
         return next
       } catch (failure) {
         if (!demo && failure.status === 401 && method !== 'authenticate' && snapshot.current?.session) {
           const signedOut = { ...snapshot.current, session: null, patient: null, caregiver: null,
             invitations: [], medicines: [], records: {}, alerts: [] }
           update(signedOut)
+          doseSeq.current += 1
+          setTodayDoses(null)
+          setDosesError('')
+          setLastStockUpdate(null)
           setIssuedInvite(null)
         }
         throw failure
@@ -60,10 +133,30 @@ export function AppProvider({ children }) {
     })
     queue.current = result.catch(() => {})
     return result
-  }, [])
+  }, [syncTodayDoses])
   const load = useCallback(() => run('load').catch(failure => setError(failure.message)), [run])
   useEffect(() => { load() }, [load])
   const hasSession = Boolean(data?.session)
+  const sessionId = data?.session?.id
+  useEffect(() => {
+    if (demo || !sessionId) { setPushSession(null); return }
+    let active = true
+    syncPushSubscription().then(result => {
+      if (active && result.status === 'synced') setPushSession(sessionId)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [sessionId])
+  async function setPushEnabled(enabled) {
+    if (!enabled) {
+      await unsubscribeFromPush()
+      setPushSession(null)
+      return
+    }
+    const result = await subscribeToPush()
+    if (result.status !== 'subscribed') throw new Error(({ denied: 'Browser notifications are blocked.',
+      unconfigured: 'Browser notifications are not configured.' })[result.status] || 'Browser notifications are unavailable here.')
+    setPushSession(sessionId)
+  }
   const awaitingPatient = data?.session?.role === 'caregiver' && data.invitations.some(invite =>
     invite.status === 'valid' && invite.expires > now.getTime())
   useEffect(() => {
@@ -93,20 +186,29 @@ export function AppProvider({ children }) {
       window.removeEventListener('appinstalled', handleInstalled)
     }
   }, [])
-  const preferences = data?.preferences ?? {}
+  const savedPreferences = data?.preferences ?? {}
+  const preferences = demo ? savedPreferences : { ...savedPreferences, notifications: Boolean(sessionId && pushSession === sessionId) }
   const locale = preferences.language ?? 'en'
   const t = useCallback(key => translate(locale, key), [locale])
   const mode = preferences.mode === 'weather' ? (data?.weatherCold ? 'cold' : 'normal') : preferences.mode ?? 'normal'
-  const thresholds = data?.policy?.[mode] ?? policy[mode] ?? policy.normal
+  const thresholds = demo ? data?.policy?.[mode] ?? policy[mode] ?? policy.normal : {
+    escalation: preferences.escalation_minutes ?? policy.normal.escalation,
+    stockDays: preferences.stock_warning_days ?? policy.normal.stockDays,
+  }
   const dosesFor = day => getDoses(demo ? data?.medicines ?? [] : [], data?.records ?? {}, day, now)
-  const today = dateKey(now)
-  const doses = dosesFor(today).map(dose => {
-    if (dose.status === 'due' && now.getTime() >= dose.starts + thresholds.escalation * 60000) return { ...dose, status: 'unconfirmed' }
-    return dose
-  })
+  const today = demo ? dateKey(now) : istDateKey(now)
+  const activeToday = !demo && todayDoses?.patient_id === data?.patient?.id && todayDoses?.local_date === today
+  const doses = activeToday
+    ? todayDoses.doses.map(item => mapBackendDose(item, now, data.medicines))
+    : !demo
+      ? []
+      : dosesFor(today).map(dose => {
+          if (dose.status === 'due' && now.getTime() >= dose.starts + thresholds.escalation * 60000) return { ...dose, status: 'unconfirmed' }
+          return dose
+        })
   useEffect(() => { document.documentElement.lang = locale }, [locale])
   useEffect(() => {
-    if (!data?.session) { shown.current.clear(); return }
+    if (!demo || !data?.session) { shown.current.clear(); return }
     for (const dose of doses) {
       const outstanding = ['due', 'unconfirmed'].includes(dose.status) && !(dose.snoozedUntil > now.getTime())
       if (!outstanding) continue
@@ -128,7 +230,7 @@ export function AppProvider({ children }) {
   }, [data, doses, locale, now, preferences, run, t])
   const invitationSecret = issuedInvite && data?.session && issuedInvite.sessionId === data.session.id
     && issuedInvite.patientId === data.patient?.id ? issuedInvite.secret : null
-  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
+  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesLoading, dosesError, lastStockUpdate, setPushEnabled, dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
 }
 
 export const useApp = () => useContext(Context)

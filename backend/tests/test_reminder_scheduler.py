@@ -306,7 +306,7 @@ def test_concurrent_scheduler_and_confirmation_safety(postgres_sessions) -> None
     t0 = datetime(2026, 12, 17, 2, 30, tzinfo=UTC)
     with postgres_sessions() as db:
         p_user, _, _, med, dose = _setup_patient_with_dose(db, scheduled_time=time(8, 0))
-        dose_id, med_id = dose.id, med.id
+        dose_id, med_id, p_user_id = dose.id, med.id, p_user.id
 
     def run_sched() -> int:
         with postgres_sessions() as s:
@@ -321,7 +321,8 @@ def test_concurrent_scheduler_and_confirmation_safety(postgres_sessions) -> None
     # Concurrent confirmation and escalation at +30m
     def run_confirm() -> str:
         with postgres_sessions() as s:
-            res = confirm_dose(s, p_user, dose_id, now_utc=t0 + timedelta(minutes=30))
+            user = s.get(User, p_user_id)
+            res = confirm_dose(s, user, dose_id, now_utc=t0 + timedelta(minutes=30))
             s.commit()
             return res.dose.status.value
 

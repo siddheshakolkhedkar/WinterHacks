@@ -4,8 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { DoseActions } from '../components/DoseActions.jsx'
 import ScannerCamera from '../components/ScannerCamera.jsx'
 import { Button, DoseRow, GlassCard, Notice, Sheet, StatusChip, useAction } from '../components/ui.jsx'
-import { dateKey } from '../domain/medication.js'
-import { checkDose, expectedLabel, extractedLabel, isUuid, scanOutcomes, verificationTarget } from '../domain/scanner.js'
+import { dateKey, mapBackendDose } from '../domain/medication.js'
+import { expectedLabel, extractedLabel, isUuid, scanOutcomes, verificationTarget } from '../domain/scanner.js'
 import { service } from '../services/api.js'
 import { speak } from '../services/browser.js'
 import { useApp } from '../state/AppState.jsx'
@@ -71,40 +71,25 @@ function Verification({ dose, medicine, target }) {
 }
 
 function CheckSelection() {
-  const { data, demo, doses, dosesFor, now, run, t } = useApp()
+  const { data, demo, doses, dosesFor, dosesError, dosesLoading, now, run, t } = useApp()
   const [params, setParams] = useSearchParams()
   const [select, setSelect] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [todayRecords, setTodayRecords] = useState(null)
   const [requestedRecord, setRequestedRecord] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [detailError, setDetailError] = useState(null)
-  const [refreshError, setRefreshError] = useState('')
   const requestedDose = params.get('dose')
   const requestedMedicine = params.get('medicine')
   const medicines = data.medicines.filter(item => !item.archived && isUuid(item.id))
-  const loadedToday = todayRecords !== null
-  const todayFailed = Boolean(loadError)
-
+  const foundToday = doses.some(record => record.id === requestedDose && record.status !== 'cancelled')
   useEffect(() => {
-    if (demo || !data.patient?.id) return
-    let active = true
-    setLoadError('')
-    service.todayDoses().then(response => {
-      if (active) setTodayRecords(response.doses)
-    }).catch(error => { if (active) setLoadError(error.message) })
-    return () => { active = false }
-  }, [demo, data.patient?.id, retry])
-
-  const foundToday = todayRecords?.some(record => record.id === requestedDose && record.status !== 'cancelled')
-  useEffect(() => {
-    if (demo || !isUuid(requestedDose) || foundToday || (!loadedToday && !todayFailed)) return
+    if (demo || !data.patient?.id || !isUuid(requestedDose) || foundToday || dosesLoading) return
     let active = true
     setDetailError(null)
-    service.getDose(requestedDose).then(response => { if (active) setRequestedRecord(response) })
+    service.doseDetail(requestedDose).then(response => { if (active) setRequestedRecord(response) })
       .catch(error => { if (active) setDetailError({ id: requestedDose, message: error.message }) })
     return () => { active = false }
-  }, [demo, requestedDose, foundToday, loadedToday, todayFailed, retry])
+  }, [demo, data.patient?.id, requestedDose, foundToday, dosesLoading, retry])
 
   let options
   if (demo) {
@@ -117,28 +102,26 @@ function CheckSelection() {
       if (historical) options.push(historical)
     }
   } else {
-    options = (todayRecords ?? []).map(record => checkDose(record, data.medicines, now)).filter(Boolean)
-    if (requestedRecord?.id === requestedDose && !options.some(option => option.id === requestedDose)) {
-      const historical = checkDose(requestedRecord, data.medicines, now)
-      if (historical) options.push(historical)
+    options = doses.filter(record => record.status !== 'cancelled')
+    if (requestedRecord?.id === requestedDose && requestedRecord.status !== 'cancelled' && !foundToday) {
+      options.push(mapBackendDose(requestedRecord, now, data.medicines))
     }
   }
   const dose = requestedDose ? options.find(item => item.id === requestedDose) : requestedMedicine ? null :
-    options.filter(item => ['due', 'unconfirmed'].includes(item.status)).at(-1) ?? options.find(item => item.status === 'upcoming')
+    options.filter(item => ['due', 'unconfirmed'].includes(item.status) && !(item.snoozedUntil > now.getTime())).at(-1) ?? options.find(item => item.status === 'upcoming')
   const medicine = dose?.medicine ?? (!requestedDose && requestedMedicine ? medicines.find(item => item.id === requestedMedicine) : null)
   const target = verificationTarget(dose, medicine)
   const canVerify = medicine && (demo || target)
   const detailFailure = detailError?.id === requestedDose ? detailError.message : ''
-  const loading = !demo && data.patient && (!loadedToday && !todayFailed ||
+  const loading = !demo && data.patient && (dosesLoading ||
     isUuid(requestedDose) && !dose && !detailFailure && requestedRecord?.id !== requestedDose)
   const missingSelection = (requestedDose || requestedMedicine) && !medicine && !loading && !detailFailure
 
-  async function recordDose(status) {
-    const { dose: updated } = await service.recordDose(dose.doseRecordId, status)
-    setTodayRecords(current => current?.map(record => record.id === updated.id ? updated : record) ?? current)
-    setRequestedRecord(current => current?.id === updated.id ? updated : current)
-    try { await run('refresh'); setRefreshError('') }
-    catch { setRefreshError('The workspace could not refresh. Retry the refresh to check the saved data.') }
+  async function retryLoad() {
+    setLoadError('')
+    try { await run('refresh') }
+    catch (failure) { setLoadError(failure.message) }
+    setRetry(value => value + 1)
   }
 
   return <div className="stack check-screen">
@@ -146,15 +129,16 @@ function CheckSelection() {
       {medicine ? [medicine.name, dose?.time].filter(Boolean).join(' · ') : t(demo ? 'Choose a scheduled dose' : 'Choose a medicine or scheduled dose')} <ChevronDown size={16} aria-hidden />
     </Button>
     {loading && <p role="status">{t('Please wait…')}</p>}
-    {(loadError || detailFailure) && <GlassCard className="stack"><Notice>{t(detailFailure || loadError)}</Notice>
-      <Button variant="soft" onClick={() => setRetry(value => value + 1)}>{t('Retry')}</Button></GlassCard>}
+    {(loadError || dosesError || detailFailure) && <GlassCard className="stack"><Notice>{t(detailFailure || loadError || dosesError)}</Notice>
+      <Button variant="soft" disabled={dosesLoading} onClick={retryLoad}>{t('Retry')}</Button></GlassCard>}
     {missingSelection && <Notice>{t('The selected medicine or dose is unavailable. Choose another one.')}</Notice>}
     {!canVerify && !loading && !missingSelection && !detailFailure && <GlassCard><p>{t(demo || !medicines.length ? 'No doses scheduled' : 'Choose a medicine or scheduled dose before scanning.')}</p></GlassCard>}
     {canVerify && <Verification key={dose ? 'dose-' + dose.id : 'medicine-' + medicine.id} dose={dose} medicine={medicine} target={target} />}
     {!demo && dose?.doseRecordId && ['due', 'unconfirmed'].includes(dose.status) && <GlassCard className="stack">
-      <h2>{t('Record this dose separately')}</h2><DoseActions dose={dose} onRecord={recordDose} />
+      <h2>{t('Record this dose separately')}</h2><DoseActions dose={dose} onRecorded={updated => {
+        if (updated?.id === requestedDose) setRequestedRecord(updated)
+      }} />
     </GlassCard>}
-    <Notice>{t(refreshError)}</Notice>
     {select && <Sheet title={t(demo ? 'Dose selection' : 'Choose a medicine or scheduled dose')} onClose={() => setSelect(false)}>
       {options.map(option => <div key={option.id}><small>{option.day}</small>
         <DoseRow dose={option} onClick={() => { setParams({ dose: option.id }); setSelect(false) }} /></div>)}

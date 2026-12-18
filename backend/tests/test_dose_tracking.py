@@ -286,6 +286,7 @@ def test_skip_and_snooze_behavior_and_invalid_transitions(clients, postgres_sess
     assert sn1.json()["dose"]["scheduled_at"] == d1["scheduled_at"]
     first_due = sn1.json()["dose"]["repeat_reminder_due_at"]
     assert first_due is not None
+    assert sn1.json()["dose"]["snoozed_until"] == first_due
 
     # Duplicate snooze retry does not extend
     sn2 = client.post(f"{API}/doses/{d1['id']}/snooze", json={"duration_minutes": 15}, headers=_csrf(client))

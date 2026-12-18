@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import DoseRecord, MedicationSchedule, Medicine, MedicineImage, PatientProfile, User
 from app.models.accounts import PatientStatus, UserRole
 from app.models.doses import DoseStatus
@@ -20,6 +21,7 @@ from app.schemas.doses import (
 )
 from app.services.dose_generator import DEFAULT_SCHEDULING_TIMEZONE, generate_doses_for_date
 from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.reminder_policy import policy_for_care_mode
 
 KOLKATA_TZ = ZoneInfo(DEFAULT_SCHEDULING_TIMEZONE)
 DoseAction = Literal["confirm", "skip", "snooze"]
@@ -106,6 +108,13 @@ def _load_reference_images(db: Session, medicine_ids: set[UUID]) -> dict[UUID, l
     return grouped
 
 
+def _snoozed_until(dose: DoseRecord) -> datetime | None:
+    policy = policy_for_care_mode(dose.care_mode, demo_mode=get_settings().demo_mode)
+    if dose.repeat_reminder_due_at == dose.scheduled_at + policy.repeat_delay:
+        return None
+    return dose.repeat_reminder_due_at
+
+
 def _to_dose_item(
     dose: DoseRecord,
     patient_id: UUID,
@@ -128,6 +137,7 @@ def _to_dose_item(
         confirmed_at=dose.confirmed_at,
         notes=dose.notes,
         repeat_reminder_due_at=dose.repeat_reminder_due_at,
+        snoozed_until=_snoozed_until(dose),
         medicine_identity_snapshot=dose.medicine_identity_snapshot,
         reference_images=images_by_medicine.get(medicine_id, []) if medicine_id is not None else [],
     )
@@ -331,8 +341,10 @@ def snooze_dose(
     images = _load_reference_images(db, {med_id})
     current_utc = now_utc if now_utc is not None else datetime.now(UTC)
 
-    # Prevent duplicate retries from extending an already active future snooze.
-    if dose.repeat_reminder_due_at is not None and dose.repeat_reminder_due_at > current_utc:
+    # Prevent duplicate retries from extending an already active patient snooze,
+    # while still allowing a first snooze to override the automatic policy repeat time.
+    snoozed_until = _snoozed_until(dose)
+    if snoozed_until is not None and snoozed_until > current_utc:
         return DoseActionResponse(
             dose=_to_dose_item(dose, patient_id, med_id, images),
             idempotent=True,

@@ -5,8 +5,59 @@ export const policy = Object.freeze({
 })
 
 export const statuses = {
-  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed',
+  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled',
   correct: 'Correct', wrong: 'Wrong', uncertain: 'Not sure',
+}
+
+export function formatIstTime(isoTimestamp) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(isoTimestamp))
+}
+
+export function istDateKey(date) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(date)
+}
+
+export function mapBackendDose(item, now = new Date(), medicines = []) {
+  const snap = item.medicine_identity_snapshot ?? {}
+  const starts = new Date(item.scheduled_at).getTime()
+  let status = item.status
+  if (item.status === 'pending') {
+    status = now.getTime() < starts ? 'upcoming' : 'due'
+  }
+  const ingredients = Array.isArray(snap.ingredients) && snap.ingredients.length
+    ? snap.ingredients
+    : snap.composition_text
+      ? [{ name: snap.composition_text }]
+      : []
+  const quantityNum = Number(item.dose_quantity)
+  const catalog = medicines.find(medicine => medicine.id === item.medicine_id)
+  return {
+    id: item.id,
+    doseRecordId: item.id,
+    scheduleId: item.schedule_id,
+    patientId: item.patient_id,
+    day: item.local_date,
+    time: formatIstTime(item.scheduled_at),
+    starts,
+    status,
+    backendStatus: item.status,
+    snoozedUntil: item.snoozed_until ? new Date(item.snoozed_until).getTime() : undefined,
+    referenceImages: item.reference_images ?? [],
+    medicine: {
+      id: item.medicine_id,
+      name: snap.brand_name || snap.generic_label || snap.composition_text || catalog?.name || 'Medicine',
+      form: snap.formulation || item.dose_unit,
+      release: [...new Set(ingredients.map(ingredient => ingredient.release_type).filter(Boolean))].join(' / '),
+      quantity: Number.isFinite(quantityNum) ? quantityNum : item.dose_quantity,
+      ingredients,
+      photo: catalog?.photo ?? null,
+    },
+  }
 }
 
 export function dateKey(date = new Date()) {

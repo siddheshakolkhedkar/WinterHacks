@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkDose, reviewExtraction, verificationTarget } from '../src/domain/scanner.js'
+import { reviewExtraction, verificationTarget } from '../src/domain/scanner.js'
+import { mapBackendDose } from '../src/domain/medication.js'
 import { identityDraft, identityPayload, scheduleDraft, schedulePayload, signedPhotoExpiry, stockPayload } from '../src/domain/medicineCatalog.js'
 
 test('retains incomplete draft identity and requires complete label details for confirmation', () => {
@@ -56,9 +57,9 @@ test('scheduled scanner selections prefer the dose UUID and show the historic id
   const id = '00000000-0000-4000-8000-000000000001'
   const medicineId = '00000000-0000-4000-8000-000000000002'
   const medicine = { id: medicineId, name: 'Catalog name' }
-  const dose = checkDose({ id, scheduled_at: '2027-01-01T02:30:00Z', local_date: '2027-01-01', medicine_id: medicineId,
+  const dose = mapBackendDose({ id, scheduled_at: '2027-01-01T02:30:00Z', local_date: '2027-01-01', medicine_id: medicineId,
     medicine_identity_snapshot: { brand_name: 'Snapshot name', ingredients: [{ name: 'Fixture', release_type: 'IR' }] }, status: 'pending',
-  }, [medicine], new Date('2027-01-01T02:31:00Z'))
+  }, new Date('2027-01-01T02:31:00Z'), [medicine])
   assert.equal(dose.time, '08:00')
   assert.equal(dose.status, 'due')
   assert.equal(dose.medicine.name, 'Snapshot name')

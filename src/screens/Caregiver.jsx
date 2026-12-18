@@ -120,7 +120,7 @@ export default function Caregiver() {
   const patient = data.patient
   const invite = pendingInvitation(data.invitations, now)
   const state = !patient ? 'No patient yet' : patient.linked ? 'Active' : invite ? 'Invitation pending' : patient.unlinked ? 'Unlinked' : 'Ready to invite'
-  const low = (patient && (mode === 'normal' || preferences.stock) ? data.medicines : []).filter(medicine => !medicine.archived && stockDays(medicine) !== null && stockDays(medicine) <= thresholds.stockDays)
+  const low = (demo && patient && (mode === 'normal' || preferences.stock) ? data.medicines : []).filter(medicine => !medicine.archived && stockDays(medicine) !== null && stockDays(medicine) <= thresholds.stockDays)
   return <div className="stack"><Greeting name={data.session.name} />
     <GlassCard className="stack"><div className="media-row"><span className="photo-tile"><UserRound /></span><div><h2>{patient?.name ?? state}</h2><p>{[patient?.city, patient && state].filter(Boolean).join(' · ') || 'Set up a profile to share a medication schedule.'}</p></div></div>
       {!demo && <PatientPicker />}
@@ -132,7 +132,11 @@ export default function Caregiver() {
       {demo && <small>Demo alerts · Visible in this workspace</small>}
       {!data.alerts.length && !low.length && <p>{t('No recent alerts.')}</p>}
       {low.map(medicine => <p className="notice" key={medicine.id}>{medicine.name} · Low stock · {stockDays(medicine)} days remaining</p>)}
-      {data.alerts.slice(0, 5).map(alert => <p className="alert-row" key={alert.key}>{alert.medicine} · {alert.type === 'scan-help' ? 'Help requested' : 'Dose unconfirmed'} · {alert.time}</p>)}
+      {data.alerts.slice(0, 5).map(alert => demo
+        ? <p className="alert-row" key={alert.key}>{alert.medicine} · {alert.type === 'scan-help' ? 'Help requested' : 'Dose unconfirmed'} · {alert.time}</p>
+        : <p className="alert-row" key={alert.id ?? alert.medicine_id}>{alert.kind === 'low_stock'
+          ? [alert.brand_name, t('Low stock'), `${alert.estimated_days_remaining} ${t('days remaining')}`].filter(Boolean).join(' · ')
+          : [alert.title, alert.message].filter(Boolean).join(' · ')}</p>)}
     </GlassCard>
     {data.updated && <p className="form-note">Last updated {new Date(data.updated).toLocaleString()}</p>}
   </div>
