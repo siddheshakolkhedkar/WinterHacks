@@ -67,7 +67,8 @@ class DoseRecord(UUIDPrimaryKey, Timestamps, Base):
 class ScanRecord(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "scan_records"
 
-    dose_record_id: Mapped[UUID] = mapped_column(ForeignKey("dose_records.id", ondelete="RESTRICT"), index=True)
+    dose_record_id: Mapped[UUID | None] = mapped_column(ForeignKey("dose_records.id", ondelete="RESTRICT"), index=True)
+    medicine_id: Mapped[UUID | None] = mapped_column(ForeignKey("medicines.id", ondelete="RESTRICT"), index=True)
     scanned_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     expected_identity: Mapped[dict[str, Any]] = mapped_column(JSONB(none_as_null=True))
     extracted_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
@@ -76,4 +77,7 @@ class ScanRecord(UUIDPrimaryKey, CreatedAt, Base):
     model_name: Mapped[str | None] = mapped_column(String(200))
     latency_ms: Mapped[int | None]
 
-    __table_args__ = (CheckConstraint("latency_ms >= 0", name="nonnegative_latency"),)
+    __table_args__ = (
+        CheckConstraint("latency_ms >= 0", name="nonnegative_latency"),
+        CheckConstraint("(dose_record_id IS NULL) <> (medicine_id IS NULL)", name="exactly_one_target"),
+    )

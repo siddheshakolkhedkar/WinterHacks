@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     auth_session_minutes: int = Field(default=480, ge=5, le=10080)
     auth_cookie_samesite: Literal["lax", "strict"] = "lax"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
     aws_region: str | None = None
     aws_access_key_id: SecretStr | None = None
     aws_secret_access_key: SecretStr | None = None

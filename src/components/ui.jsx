@@ -32,10 +32,10 @@ export function Sheet({ title, children, onClose, centered = false }) {
 }
 
 const statusIcons = { upcoming: Clock3, due: AlarmClock, taken: Check, skipped: X, unconfirmed: CircleHelp, correct: Check, wrong: X, uncertain: CircleHelp }
-export function StatusChip({ status }) {
+export function StatusChip({ status, title }) {
   const { t } = useApp()
   const Icon = statusIcons[status] ?? CircleHelp
-  return <span className={'status status-' + status}><Icon size={15} aria-hidden />{t(statuses[status] ?? status)}</span>
+  return <span className={'status status-' + status}><Icon size={15} aria-hidden />{t(title ?? statuses[status] ?? status)}</span>
 }
 
 export function PhotoTile({ medicine, onError, onLoad }) {

@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Button, Confirm, Notice, PhotoTile, Sheet, useAction } from '../components/ui.jsx'
 import ReferencePhoto from '../components/ReferencePhoto.jsx'
+import ScannerCamera from '../components/ScannerCamera.jsx'
 import {
   blankIngredient, identityDraft, identityPayload, scheduleDraft, schedulePayload, stockDraft, stockPayload,
 } from '../domain/medicineCatalog.js'
+import { reviewExtraction, scanImageTypes, validateScanImage } from '../domain/scanner.js'
 import { service } from '../services/api.js'
 import { useApp } from '../state/AppState.jsx'
 
@@ -36,6 +38,19 @@ function TextFields({ fields, values, change, numeric = [] }) {
   </label>)
 }
 
+function PrintedEvidence({ identity }) {
+  const { t } = useApp()
+  const productFields = [...identityFields, ['composition_text', 'Composition']]
+  const rows = (evidence, fields) => fields.filter(([key]) => evidence?.[key]).map(([key, title]) =>
+    <div key={key}><strong>{t(title)}</strong><p>{evidence[key]}</p></div>)
+  const product = rows(identity.evidence, productFields)
+  const ingredients = (identity.ingredients ?? []).map(item => rows(item.evidence, ingredientFields)).filter(values => values.length)
+  if (!product.length && !ingredients.length) return null
+  return <details><summary>{t('Printed label evidence')}</summary>{product}
+    {ingredients.map((values, index) => <div key={index}>{values}</div>)}
+  </details>
+}
+
 export default function MedicineEditor({ medicine, onClose, onUncertainCreate, onCreationChecked }) {
   const { data, run, t, now } = useApp()
   const [current, setCurrent] = useState(null)
@@ -54,6 +69,10 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
   const [loadError, setLoadError] = useState('')
   const [refreshError, setRefreshError] = useState('')
   const [creationUncertain, setCreationUncertain] = useState(false)
+  const [showScanner, setShowScanner] = useState(false)
+  const [extraction, setExtraction] = useState(null)
+  const [scanNotice, setScanNotice] = useState('')
+  const [scanError, setScanError] = useState('')
   const { act, pending, error } = useAction()
   const id = medicine?.id
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(now)
@@ -92,12 +111,40 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
     }
   }
 
-  const updateDraft = (key, value) => setDraft(latest => ({ ...latest, [key]: value }))
+  const updateDraft = (key, value) => {
+    setDraft(latest => ({ ...latest, [key]: value }))
+    setVerified(false)
+  }
   const updateStock = (key, value) => setStock(latest => ({ ...latest, [key]: value }))
   const updateIngredient = (index, key, value) => updateDraft('ingredients',
     draft.ingredients.map((ingredient, row) => row === index ? { ...ingredient, [key]: value } : ingredient))
 
+  async function readLabel(image) {
+    setVerified(false)
+    setExtraction(null)
+    setScanNotice('')
+    setScanError('')
+    let extracted
+    try { extracted = await service.extract(image) }
+    catch (failure) { setScanError(failure.message); return }
+    const review = reviewExtraction(draft, extracted)
+    if (!review.readable) {
+      setScanNotice(extracted?.ambiguous_composition ? 'The photo shows an ambiguous label. Photograph one medicine or enter the details manually.' :
+        'No readable label details. Try a clearer photo or enter the details manually.')
+      return
+    }
+    setDraft(review.draft)
+    setExtraction(extracted)
+    setShowScanner(false)
+    setScanNotice('Review the extracted details against the packaging. Correct any errors and fill in missing fields.')
+  }
+
   async function saveIdentity() {
+    if (!current && !verified) throw new Error('Confirm that you checked the medicine identity before saving.')
+    if (identityFields.some(([key, , limit]) => draft[key].length > limit) ||
+        draft.ingredients.some(item => ingredientFields.some(([key, , limit]) => item[key].length > limit))) {
+      throw new Error('An extracted field is too long. Shorten it before saving.')
+    }
     const payload = identityPayload(draft, verified)
     let saved
     if (current) {
@@ -123,6 +170,8 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
     setCurrent(saved)
     setDraft(identityDraft(saved))
     setVerified(false)
+    setExtraction(null)
+    setScanNotice('')
     await sync(saved.id)
   }
 
@@ -134,9 +183,7 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
   }
 
   async function savePhoto() {
-    if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      throw new Error('Choose a JPEG, PNG or WebP photo up to 5 MB.')
-    }
+    validateScanImage(file)
     if (!photoConfirmed) throw new Error('Confirm this is the medicine’s packaging.')
     let image
     try {
@@ -203,6 +250,21 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
       <Notice>{loadError}</Notice>
       <Button variant="soft" onClick={() => { setLoadError(''); setLoadAttempt(value => value + 1) }}>{t('Retry')}</Button>
     </> : <p role="status">{t('Loading medicine…')}</p> : <>
+      {!current && !creationUncertain && <section className="stack">
+        <Button variant="soft" disabled={pending} aria-expanded={showScanner} onClick={() => {
+          setShowScanner(open => !open); setScanError('')
+        }}>{t(showScanner ? 'Hide label scanner' : 'Scan medicine label')}</Button>
+        {showScanner && <>
+          <p>{t('Scanning fills the form with readable label details. You can also enter the details manually.')}</p>
+          <ScannerCamera onScan={image => act(() => readLabel(image))} onPhoto={image => {
+            setFile(image); setPhotoConfirmed(false); setVerified(false); setExtraction(null); setScanNotice(''); setScanError('')
+          }} busy={pending} />
+        </>}
+        <Notice>{t(scanError)}</Notice>
+        <Notice>{t(scanNotice)}</Notice>
+        {extraction && !showScanner && preview && <div className="glass camera-preview"><img src={preview} alt={t('Medicine packaging photo')} /></div>}
+        {extraction && <PrintedEvidence identity={extraction} />}
+      </section>}
       <form className="form-stack" onSubmit={submit(saveIdentity)}>
         <fieldset className="form-stack" disabled={pending || creationUncertain}>
           <div className="form-pair"><TextFields fields={identityFields} values={draft} change={updateDraft} /></div>
@@ -217,7 +279,7 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
             <Button variant="soft" disabled={draft.ingredients.length >= 40} onClick={() => updateDraft('ingredients', [...draft.ingredients, blankIngredient()])}><Plus size={17} />{t('Add ingredient')}</Button>
           </fieldset>
           {current && <small>{t(current.identity_status === 'confirmed' ? 'Identity confirmed' : 'Identity unconfirmed')}</small>}
-          <label className="toggle"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} />{t('I checked the medicine identity against the packaging.')}</label>
+          <label className="toggle"><input type="checkbox" required={!current} checked={verified} onChange={event => setVerified(event.target.checked)} />{t('I checked the medicine identity against the packaging.')}</label>
           {!current && <div className="form-pair"><TextFields fields={stockFields} values={stock} change={updateStock} numeric={['stock_quantity', 'low_stock_threshold']} /></div>}
           <Button type="submit" disabled={pending || creationUncertain}>{t(current ? 'Save medicine' : 'Save medicine and continue')}</Button>
         </fieldset>
@@ -240,8 +302,9 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
                 {image.is_primary && <small>{t('Primary photo')}</small>}</div>
               <Button variant="soft" onClick={() => setRemove({ id: image.id, photo: true })}>{t('Delete photo')}</Button>
             </div>)}
-            <label>{t('Reference photograph')}<input key={photoInput} type="file" accept="image/jpeg,image/png,image/webp" required
+            <label>{t('Reference photograph')}<input key={photoInput} type="file" accept={scanImageTypes} required={!file}
               onChange={event => { setFile(event.target.files[0] ?? null); setPhotoConfirmed(false) }} /></label>
+            {file && <small>{t('Photo ready to upload')} · {file.name}</small>}
             {preview && <PhotoTile medicine={{ name: current.name, photo: preview }} />}
             <label>{t('Photo type')}<select value={imageType} onChange={event => setImageType(event.target.value)}>
               <option value="front">{t('Front')}</option><option value="back">{t('Back of package')}</option><option value="other">{t('Other')}</option>

@@ -9,13 +9,27 @@ export async function photoData(file) {
 }
 
 export function imageFrom(source, width, height) {
+  return imageCanvas(source, width, height, 1200).toDataURL('image/jpeg', 0.82)
+}
+
+function imageCanvas(source, width, height, maxSide) {
   if (!width || !height) throw new Error('The image is not ready yet.')
-  const ratio = Math.min(1, 1200 / Math.max(width, height))
+  const ratio = Math.min(1, maxSide / Math.max(width, height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * ratio))
   canvas.height = Math.max(1, Math.round(height * ratio))
   canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/jpeg', 0.82)
+  return canvas
+}
+
+export function captureLabel(video) {
+  const canvas = imageCanvas(video, video.videoWidth, video.videoHeight, 1920)
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(new File([blob], 'medicine-label.jpg', { type: 'image/jpeg' }))
+      else reject(new Error('The photo could not be captured. Try again or choose a photo.'))
+    }, 'image/jpeg', 0.9)
+  })
 }
 
 export async function notificationPermission() {

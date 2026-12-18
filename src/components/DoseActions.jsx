@@ -4,12 +4,16 @@ import { Button, Confirm, Notice, useAction } from './ui.jsx'
 import { useApp } from '../state/AppState.jsx'
 import { speak } from '../services/browser.js'
 
-export function DoseActions({ dose, compact = false, onRecorded }) {
+export function DoseActions({ dose, compact = false, onRecorded, onRecord }) {
   const { run, t, locale, preferences, now } = useApp()
   const [confirmation, setConfirmation] = useState('')
   const { act, pending, error } = useAction()
   if (['taken', 'skipped', 'upcoming'].includes(dose.status)) return null
-  const record = async status => { await run('mutate', 'dose', { dose, status }); onRecorded?.() }
+  const record = async status => {
+    if (onRecord) await onRecord(status)
+    else await run('mutate', 'dose', { dose, status })
+    onRecorded?.()
+  }
   return <>
     <div className="actions">
       {compact && <Button variant="soft" to={'/check?dose=' + encodeURIComponent(dose.id)}><Camera size={16} />{t('Check')}</Button>}

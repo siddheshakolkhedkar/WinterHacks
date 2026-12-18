@@ -1,4 +1,5 @@
 import { mockService } from './mock.js'
+import { isUuid, validateScanImage, verificationResult } from '../domain/scanner.js'
 
 export const demo = import.meta.env?.VITE_DATA_MODE !== 'api'
 
@@ -56,6 +57,18 @@ export function createApiService({
   const profile = id => '/caregiver/patients/' + encodeURIComponent(id)
   const medicine = id => '/medicines/' + encodeURIComponent(id)
   const schedule = id => '/schedules/' + encodeURIComponent(id)
+  const dose = id => '/doses/' + encodeURIComponent(id)
+  async function scannerRequest(action, file, fields = {}) {
+    const body = new FormData()
+    body.set('file', validateScanImage(file))
+    for (const [name, value] of Object.entries(fields)) body.set(name, value)
+    try { return await request('/scanner/' + action, { method: 'POST', body }) }
+    catch (error) {
+      if (error.status === 502) error.message = 'The scanner could not read a usable label.'
+      if (error.status === 504) error.message = 'The scanner timed out. Try again.'
+      throw error
+    }
+  }
   const unavailable = async () => { throw new Error('This feature is currently available in demo mode only.') }
   return {
     load: patientId => request('/workspace' + (patientId ? '?' + new URLSearchParams({ patient_id: patientId }) : '')),
@@ -86,9 +99,18 @@ export function createApiService({
     createSchedule: body => request('/schedules', { method: 'POST', body }),
     editSchedule: (id, body) => request(schedule(id), { method: 'PATCH', body }),
     archiveSchedule: id => request(schedule(id), { method: 'DELETE' }),
+    todayDoses: () => request('/doses/today'),
+    getDose: id => request(dose(id)),
+    recordDose: (id, status) => request(dose(id) + (status === 'taken' ? '/confirm' : '/skip'), { method: 'POST', body: {} }),
     mutate: unavailable,
-    scan: unavailable,
-    extract: unavailable,
+    async scan({ file, target }) {
+      const fields = Object.entries(target ?? {})
+      if (fields.length !== 1 || !['medicine_id', 'dose_record_id'].includes(fields[0][0]) || !isUuid(fields[0][1])) {
+        throw new Error('Choose a medicine or scheduled dose before scanning.')
+      }
+      return verificationResult(await scannerRequest('verify', file, target))
+    },
+    extract: async file => scannerRequest('extract', file),
   }
 }
 

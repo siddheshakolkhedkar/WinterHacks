@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createApiService } from '../src/services/api.js'
+import { scanOutcomes } from '../src/domain/scanner.js'
 
 function harness(cookies = () => '', respond = () => Response.json({ session: null })) {
   const calls = []
@@ -104,4 +105,57 @@ test('medicine and schedule writes use UUIDs, multipart files and CSRF', async (
   assert.equal(multipart.body.get('image_type'), 'front')
   assert.equal(multipart.body.get('is_primary'), 'true')
   assert.equal(multipart.body.get('confirm_reference'), 'true')
+})
+
+test('scanner extraction sends only the image through the authenticated multipart adapter', async () => {
+  const identity = { brand_name: 'Fictional', ingredients: [{ name: 'Example', strength: '10', unit: 'mg' }] }
+  const { service, calls } = harness(() => 'medicine_csrf=scanner-test', () => Response.json(identity))
+  const file = new File(['image fixture'], 'box.webp', { type: 'image/webp' })
+  assert.deepEqual(await service.extract(file), identity)
+  const [call] = calls
+  assert.equal(call.path, '/api/v1/scanner/extract')
+  assert.equal(call.method, 'POST')
+  assert.equal(call.headers['X-CSRF-Token'], 'scanner-test')
+  assert.equal(call.headers['Content-Type'], undefined)
+  assert.equal(call.credentials, 'same-origin')
+  assert.deepEqual([...call.body.keys()], ['file'])
+  assert.equal(call.body.get('file').name, 'box.webp')
+})
+
+test('verification displays all three backend outcomes and reasons with one target and no dose write', async () => {
+  const outcomes = ['match', 'mismatch', 'uncertain']
+  const results = outcomes.map(status => ({ status, extracted_identity: { brand_name: 'Fictional' }, reasons: ['Reason for ' + status] }))
+  const { service, calls } = harness(() => '__Host-medicine_csrf=scanner-test', () => Response.json(results[calls.length - 1]))
+  const file = new File(['image fixture'], 'box.jpg', { type: 'image/jpeg' })
+  const uuid = '00000000-0000-4000-8000-000000000001'
+  for (const [index, expected] of results.entries()) {
+    const target = index === 0 ? { dose_record_id: uuid } : { medicine_id: uuid }
+    const result = await service.scan({ file, target })
+    assert.deepEqual(result, expected)
+    assert.equal(scanOutcomes[result.status][0], ['correct', 'wrong', 'uncertain'][index])
+    assert.deepEqual([...calls[index].body.keys()], ['file', ...Object.keys(target)])
+    assert.equal(calls[index].body.get(Object.keys(target)[0]), uuid)
+    assert.equal(calls[index].headers['X-CSRF-Token'], 'scanner-test')
+  }
+  assert.ok(scanOutcomes.match[2].includes('cannot establish'))
+  assert.deepEqual(calls.map(call => call.path), outcomes.map(() => '/api/v1/scanner/verify'))
+})
+
+test('scanner rejects invalid files and target combinations and surfaces API failures without a fallback', async () => {
+  const uuid = '00000000-0000-4000-8000-000000000001'
+  const file = new File(['fixture'], 'box.png', { type: 'image/png' })
+  const badFile = new File(['fixture'], 'box.gif', { type: 'image/gif' })
+  const tooLarge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'box.jpg', { type: 'image/jpeg' })
+  const { service, calls } = harness(() => '', () => Response.json({ detail: 'provider unavailable' }, { status: 503 }))
+  await assert.rejects(service.extract(badFile), /JPEG, PNG or WebP/)
+  await assert.rejects(service.extract(tooLarge), /up to 5 MB/)
+  await assert.rejects(service.scan({ file, target: { medicine_id: 'local-dose-id' } }), /Choose a medicine/)
+  await assert.rejects(service.scan({ file, target: { medicine_id: uuid, dose_record_id: uuid } }), /Choose a medicine/)
+  assert.equal(calls.length, 0)
+  await assert.rejects(service.scan({ file, target: { medicine_id: uuid } }), { status: 503 })
+  assert.equal(calls.length, 1)
+  const unreadable = harness(() => '', () => Response.json({}, { status: 502 }))
+  await assert.rejects(unreadable.service.extract(file), /could not read a usable label/)
+  const malformed = harness(() => '', () => Response.json({ status: 'correct', reasons: [] }))
+  await assert.rejects(malformed.service.scan({ file, target: { medicine_id: uuid } }), /unexpected result/)
 })

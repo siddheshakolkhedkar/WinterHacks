@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { checkDose, reviewExtraction, verificationTarget } from '../src/domain/scanner.js'
 import { identityDraft, identityPayload, scheduleDraft, schedulePayload, signedPhotoExpiry, stockPayload } from '../src/domain/medicineCatalog.js'
 
 test('retains incomplete draft identity and requires complete label details for confirmation', () => {
@@ -30,4 +31,38 @@ test('reads SigV4 expiration in UTC and tolerates unsigned sources', () => {
   assert.equal(new Date(signedPhotoExpiry(url)).toISOString(), '2026-12-18T14:43:01.000Z')
   assert.equal(signedPhotoExpiry('https://example.test/reference.jpg'), null)
   assert.equal(signedPhotoExpiry(''), null)
+})
+test('scanner prefills all editable identity fields without sending evidence back as identity', () => {
+  const draft = identityDraft({ brand_name: 'Manual brand' })
+  const extracted = {
+    brand_name: 'Fictional', generic_label: 'Example', composition_text: 'Example 10 mg', formulation: 'Tablet',
+    manufacturer: null, evidence: { brand_name: 'Fictional' },
+    ingredients: [{ name: 'Example', salt: 'Sodium', strength: '10', unit: 'mg', release_type: 'IR', evidence: { name: 'Example' } }],
+  }
+  const reviewed = reviewExtraction(draft, extracted)
+  assert.equal(reviewed.readable, true)
+  assert.equal(reviewed.draft.manufacturer, '')
+  reviewed.draft.ingredients[0].strength = '12'
+  const payload = identityPayload(reviewed.draft, true)
+  assert.deepEqual(payload, {
+    brand_name: 'Fictional', generic_label: 'Example', composition_text: 'Example 10 mg', formulation: 'Tablet', manufacturer: null,
+    ingredients: [{ name: 'Example', salt: 'Sodium', strength: '12', unit: 'mg', release_type: 'IR' }], confirm_identity: true,
+  })
+  assert.deepEqual(reviewExtraction(draft, { brand_name: null }), { draft, readable: false })
+  assert.deepEqual(reviewExtraction(draft, { ...extracted, ambiguous_composition: true }), { draft, readable: false })
+})
+
+test('scheduled scanner selections prefer the dose UUID and show the historic identity snapshot', () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const medicineId = '00000000-0000-4000-8000-000000000002'
+  const medicine = { id: medicineId, name: 'Catalog name' }
+  const dose = checkDose({ id, scheduled_at: '2027-01-01T02:30:00Z', local_date: '2027-01-01', medicine_id: medicineId,
+    medicine_identity_snapshot: { brand_name: 'Snapshot name', ingredients: [{ name: 'Fixture', release_type: 'IR' }] }, status: 'pending',
+  }, [medicine], new Date('2027-01-01T02:31:00Z'))
+  assert.equal(dose.time, '08:00')
+  assert.equal(dose.status, 'due')
+  assert.equal(dose.medicine.name, 'Snapshot name')
+  assert.deepEqual(verificationTarget(dose, medicine), { dose_record_id: id })
+  assert.deepEqual(verificationTarget(null, medicine), { medicine_id: medicineId })
+  assert.equal(verificationTarget(null, { id: 'local-medicine-id' }), null)
 })
