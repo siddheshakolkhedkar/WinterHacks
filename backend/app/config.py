@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None
     aws_region: str | None = None
+    aws_access_key_id: SecretStr | None = None
+    aws_secret_access_key: SecretStr | None = None
+    aws_session_token: SecretStr | None = None
     s3_bucket_name: str | None = None
     frontend_url: str | None = None
     app_timezone: str = "Asia/Kolkata"

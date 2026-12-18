@@ -11,6 +11,7 @@ from app.schemas.onboarding import (
     CaregiverSummary, Identity, InvitationSummary, InviteStatus, PatientSummary, Preferences, Workspace,
 )
 from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.medicine_serialization import patient_medicine_reads
 
 
 def identity(user: User) -> Identity:
@@ -82,6 +83,7 @@ def workspace(db: Session, user: User | None = None, patient_id: UUID | None = N
         CaregiverLink.patient_id == patient.id, CaregiverLink.status == LinkStatus.REVOKED,
     ).limit(1)) is not None
     result.patient = patient_summary(patient, link, unlinked)
+    result.medicines = patient_medicine_reads(db, patient.id)
     result.preferences = Preferences(language=patient.preferred_language)
     result.updated = patient.updated_at
     if user.role == UserRole.PATIENT and link:

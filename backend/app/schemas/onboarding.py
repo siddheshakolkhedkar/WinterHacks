@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 from app.models.accounts import PatientStatus, PreferredLanguage, UserRole
+from app.schemas.medicines import MedicineRead
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 InviteStatus = Literal["valid", "invalid", "expired", "used"]
@@ -97,7 +98,7 @@ class Workspace(BaseModel):
     patient: PatientSummary | None = None
     caregiver: CaregiverSummary | None = None
     preferences: Preferences = Field(default_factory=Preferences)
-    medicines: list[dict] = Field(default_factory=list)
+    medicines: list[MedicineRead] = Field(default_factory=list)
     records: dict[str, dict] = Field(default_factory=dict)
     invitations: list[InvitationSummary] = Field(default_factory=list)
     alerts: list[dict] = Field(default_factory=list)
