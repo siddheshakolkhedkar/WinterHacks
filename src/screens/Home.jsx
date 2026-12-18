@@ -22,20 +22,28 @@ export default function Home() {
   const due = doses.filter(dose => ['due', 'unconfirmed'].includes(dose.status) && !(dose.snoozedUntil > now.getTime())).at(-1)
   const next = doses.find(dose => dose.status === 'upcoming') ?? dosesFor(dateKey(tomorrow)).find(dose => dose.status === 'upcoming')
   const dateLabel = next && next.day === dateKey(tomorrow) ? formatDate(tomorrow, locale, { weekday: 'short' }) + ' · ' : ''
-  return <div className="stack">
-    <Greeting name={data.patient?.name ?? data.session.name} />
-    <div><Button variant="soft" disabled={pending} onClick={() => act(async () => { await notificationPermission(); await run('mutate', 'preferences', { notifications: true }) })}>
-      <Bell size={17} />{t(preferences.notifications ? 'Reminders enabled' : 'Enable reminders')}</Button><Notice>{error}</Notice></div>
+  return <div className="stack home-stack">
+    <div className="home-top">
+      <Greeting name={data.patient?.name ?? data.session.name} />
+      <Button variant="soft" className="reminder-pill" disabled={pending} onClick={() => act(async () => { await notificationPermission(); await run('mutate', 'preferences', { notifications: true }) })}>
+        <Bell size={15} />{t(preferences.notifications ? 'Reminders enabled' : 'Enable reminders')}</Button>
+    </div>
+    <Notice>{error}</Notice>
     <ColdCard />
     {due && <GlassCard className="due-card">
       <div className="media-row"><PhotoTile medicine={due.medicine} /><div><h2>{due.medicine.name}</h2><small>{label(due.medicine)} · {due.time}</small></div><StatusChip status={due.status} /></div>
       <DoseActions dose={due} compact />
     </GlassCard>}
     <GlassCard className="next-card">
-      <div className="spread"><h2>{t('Next medicine')}</h2><Pill aria-hidden /></div>
-      {next ? <><h3>{next.medicine.name}</h3><p>{label(next.medicine)}</p><p className="inline"><Clock3 size={16} />{dateLabel}{next.time} · {next.medicine.quantity} × {next.medicine.form}</p></> : <p>{t('No upcoming doses')}</p>}
+      <div className="spread">
+        <h2>{t('Next medicine')}</h2>
+        {next ? <small className="inline"><Clock3 size={14} />{dateLabel}{next.time} · {next.medicine.quantity} × {next.medicine.form}</small> : <Pill size={16} aria-hidden />}
+      </div>
+      {next ? <p className="next-summary"><strong>{next.medicine.name}</strong><span> · {label(next.medicine)}</span></p> : <p>{t('No upcoming doses')}</p>}
     </GlassCard>
-    <Button to={due ? '/check?dose=' + encodeURIComponent(due.id) : '/check'} variant="camera" className="home-camera" aria-label={t('Is this the right medicine?')}><Camera size={49} /></Button>
-    <p className="camera-label">{t('Is this the right medicine?')}</p>
+    <div className="home-camera-wrap">
+      <Button to={due ? '/check?dose=' + encodeURIComponent(due.id) : '/check'} variant="camera" className="home-camera" aria-label={t('Is this the right medicine?')}><Camera size={44} /></Button>
+      <p className="camera-label">{t('Is this the right medicine?')}</p>
+    </div>
   </div>
 }
