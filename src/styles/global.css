@@ -62,9 +62,9 @@ h2 > svg { display: inline-block; margin-right: .4em; vertical-align: -.15em; }
 .cold-card { color: var(--cold-text); background: var(--cold); }
 .cold-card p, .cold-card small { color: var(--cold-text); }
 .cold-card p + p { margin-top: 4px; }
-.app-shell { width: min(100%, 430px); margin-inline: auto; padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
-.app-shell.with-nav { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
-.app-header { min-height: 48px; display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; margin-bottom: 12px; }
+.app-shell { width: min(100%, 430px); margin-inline: auto; padding: max(14px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); }
+.app-shell.with-nav { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+.app-header { min-height: 44px; display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; margin-bottom: 6px; }
 .app-header h1 { grid-column: 2; grid-row: 1; text-align: center; font-size: 1.25rem; }
 .app-header > .button { grid-row: 1; }
 .settings-button { grid-column: 3; }
@@ -75,13 +75,25 @@ h2 > svg { display: inline-block; margin-right: .4em; vertical-align: -.15em; }
 .greeting p { font-size: 22px; font-weight: 300; }
 .greeting h1 { font-size: 40px; }
 .greeting time { font-size: 14px; }
+.home-stack { gap: 10px; }
+.home-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.home-stack .greeting p { font-size: 16px; }
+.home-stack .greeting h1 { font-size: 30px; }
+.reminder-pill { min-height: 38px; padding: 6px 12px; font-size: 12.5px; }
+.home-stack .card { padding: 13px 15px; border-radius: 22px; }
+.home-stack .due-card .actions { margin-top: 8px; gap: 6px; }
+.home-stack .due-card .actions .button { min-height: 40px; padding: 6px 11px; font-size: 13px; }
 .due-card .actions { margin-top: 10px; }
 .due-card .actions .button { padding-inline: 12px; }
-.next-card h2 { color: var(--muted); font-size: 14px; }
-.next-card h3 { font-size: 1.3rem; margin-top: 6px; }
-.next-card p { margin-top: 4px; }
-.home-camera { width: min(192px, 48vw); aspect-ratio: 1; justify-self: center; margin: 16px 0 4px; box-shadow: 0 0 0 16px var(--glow), 0 12px 28px rgba(82, 41, 20, .27); }
-.camera-label { text-align: center; color: var(--text); font-weight: 500; }
+.next-card { padding: 11px 15px; }
+.next-card h2 { color: var(--muted); font-size: 13px; }
+.next-card h3 { font-size: 1.1rem; margin-top: 4px; }
+.next-card p { margin-top: 3px; font-size: 14px; }
+.next-summary { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.next-summary span { color: var(--muted); }
+.home-camera-wrap { display: grid; justify-items: center; align-content: center; gap: 10px; width: 100%; margin-top: 22px; padding-top: 8px; }
+.home-camera { width: clamp(132px, 34vw, 156px); min-height: 132px; aspect-ratio: 1; padding: 0; justify-self: center; margin: 0 auto; box-shadow: 0 0 0 14px var(--glow), 0 12px 26px rgba(82, 41, 20, .27); }
+.camera-label { text-align: center; color: var(--text); font-weight: 500; font-size: 14px; }
 .auth-brand { text-align: center; margin: 10px 0 22px; }
 .auth-brand h1 { margin: 20px 0 6px; }
 .role-card { display: flex; align-items: center; gap: 14px; padding: 20px; margin-bottom: 14px; }

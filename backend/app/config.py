@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     s3_bucket_name: str | None = None
     frontend_url: str | None = None
     app_timezone: str = "Asia/Kolkata"
+    demo_mode: bool = False
     vapid_public_key: str | None = None
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None

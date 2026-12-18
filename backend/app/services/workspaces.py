@@ -5,13 +5,17 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import CaregiverLink, PatientInvitation, PatientProfile, User
+from app.config import get_settings
+from app.models import CaregiverLink, Notification, PatientInvitation, PatientProfile, User
 from app.models.accounts import LinkStatus, PatientStatus, UserRole
+from app.models.notifications import NotificationStatus, NotificationType
 from app.schemas.onboarding import (
     CaregiverSummary, Identity, InvitationSummary, InviteStatus, PatientSummary, Preferences, Workspace,
 )
-from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.cold_wave import get_cold_wave_status
 from app.services.medicine_serialization import patient_medicine_reads
+from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.stock_monitor import evaluate_patient_stock
 
 
 def identity(user: User) -> Identity:
@@ -84,7 +88,61 @@ def workspace(db: Session, user: User | None = None, patient_id: UUID | None = N
     ).limit(1)) is not None
     result.patient = patient_summary(patient, link, unlinked)
     result.medicines = patient_medicine_reads(db, patient.id)
-    result.preferences = Preferences(language=patient.preferred_language)
+    demo_mode = get_settings().demo_mode
+    cw_status = get_cold_wave_status(db, patient.id, demo_mode=demo_mode)
+    result.preferences = Preferences(
+        language=patient.preferred_language,
+        mode="cold_wave" if cw_status.active else "normal",
+        demo_mode=cw_status.demo_mode,
+        repeat_minutes=cw_status.repeat_minutes,
+        escalation_minutes=cw_status.escalation_minutes,
+        stock_warning_days=cw_status.stock_warning_days,
+        cold_wave_source=cw_status.source,
+        cold_wave_activated_at=cw_status.activated_at,
+    )
+    low_stock_estimates = [
+        est for est in evaluate_patient_stock(db, patient.id, demo_mode=demo_mode) if est.is_low
+    ]
+    db_alerts = db.scalars(
+        select(Notification)
+        .where(
+            Notification.recipient_id == user.id,
+            Notification.status != NotificationStatus.CANCELLED,
+            Notification.type.in_([
+                NotificationType.LOW_STOCK_ALERT,
+                NotificationType.WINTER_LOW_STOCK_ALERT,
+                NotificationType.UNCONFIRMED_DOSE_ALERT,
+                NotificationType.COLD_WAVE_ACTIVATED,
+            ]),
+        )
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(20)
+    ).all()
+    alerts: list[dict] = [
+        {
+            "kind": "low_stock",
+            "medicine_id": str(est.medicine_id),
+            "brand_name": est.brand_name,
+            "stock_quantity": str(est.stock_quantity),
+            "stock_unit": est.stock_unit,
+            "estimated_days_remaining": str(est.estimated_days_remaining),
+            "threshold_days": est.threshold_days,
+        }
+        for est in low_stock_estimates
+    ]
+    for notif in db_alerts:
+        if notif.context.get("patient_id") == str(patient.id):
+            alerts.append(
+                {
+                    "id": str(notif.id),
+                    "kind": notif.type.value,
+                    "title": notif.title,
+                    "message": notif.message,
+                    "created_at": notif.created_at.isoformat() if notif.created_at else None,
+                    "context": notif.context,
+                }
+            )
+    result.alerts = alerts
     result.updated = patient.updated_at
     if user.role == UserRole.PATIENT and link:
         linked_caregiver = db.get(User, link.caregiver_id)

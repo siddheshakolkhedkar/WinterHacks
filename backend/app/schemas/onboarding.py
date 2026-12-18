@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 from app.models.accounts import PatientStatus, PreferredLanguage, UserRole
+from app.models.care import ColdWaveSource
 from app.schemas.medicines import MedicineRead
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -79,11 +80,17 @@ class PatientSummary(BaseModel):
 
 class Preferences(BaseModel):
     language: PreferredLanguage = PreferredLanguage.ENGLISH
-    mode: Literal["normal"] = "normal"
+    mode: Literal["normal", "cold_wave"] = "normal"
     warm: bool = True
     stock: bool = True
     speech: bool = False
     notifications: bool = False
+    demo_mode: bool = False
+    repeat_minutes: int = 10
+    escalation_minutes: int = 30
+    stock_warning_days: int = 1
+    cold_wave_source: ColdWaveSource | None = None
+    cold_wave_activated_at: datetime | None = None
 
 
 class InvitationSummary(BaseModel):
