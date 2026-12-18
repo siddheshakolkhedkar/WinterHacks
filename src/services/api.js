@@ -30,7 +30,7 @@ export function createApiService({
   fetcher = (...args) => fetch(...args),
   cookies = () => document.cookie,
 } = {}) {
-  async function request(path, { method = 'GET', body, csrf = true } = {}) {
+  async function request(path, { method = 'GET', body, csrf = true, signal } = {}) {
     const headers = { Accept: 'application/json' }
     const multipart = body instanceof FormData
     if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
@@ -42,6 +42,7 @@ export function createApiService({
     try {
       response = await fetcher('/api/v1' + path, {
         method, headers, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
+        ...(signal ? { signal } : {}),
         ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
       })
     } catch {
@@ -108,6 +109,12 @@ export function createApiService({
     doseHistory: (patientId, day, offset = 0) => request('/doses/history?' + new URLSearchParams({
       patient_id: patientId, start_date: day, end_date: day, limit: 500, offset,
     })),
+    listNotifications: (offset = 0, { unreadOnly = false, signal } = {}) => request('/notifications?' + new URLSearchParams({
+      limit: 50, offset, ...(unreadOnly ? { unread_only: true } : {}),
+    }), { signal }),
+    markNotificationRead: id => request('/notifications/' + encodeURIComponent(id) + '/read', { method: 'PATCH' }),
+    setColdWave: (patientId, active) => request('/cold-wave/' + (active ? 'simulate' : 'deactivate') + '?' +
+      new URLSearchParams({ patient_id: patientId }), { method: 'POST' }),
     pushPublicKey: () => request('/push/public-key'),
     subscribePush: body => request('/push/subscribe', { method: 'POST', body }),
     unsubscribePush: endpoint => request('/push/unsubscribe', { method: 'POST', body: { endpoint } }),

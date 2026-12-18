@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { dateKey, getDoses, istDateKey, mapBackendDose, policy } from '../domain/medication.js'
+import { applyColdWaveStatus } from '../domain/reminders.js'
 import { translate } from '../i18n/index.js'
 import { demo, service } from '../services/api.js'
 import { speak } from '../services/browser.js'
@@ -18,10 +19,14 @@ export function AppProvider({ children }) {
   const [dosesError, setDosesError] = useState('')
   const [lastStockUpdate, setLastStockUpdate] = useState(null)
   const [pushSession, setPushSession] = useState(null)
+  const [pushError, setPushError] = useState(null)
+  const [speech, setSpeech] = useState(null)
   const snapshot = useRef(null)
   const queue = useRef(Promise.resolve())
   const shown = useRef(new Set())
   const doseSeq = useRef(0)
+  const pushSeq = useRef(0)
+  const pushBusy = useRef(false)
 
   const syncTodayDoses = useCallback(async patientId => {
     if (demo || !patientId) {
@@ -84,6 +89,19 @@ export function AppProvider({ children }) {
           if (!demo) await syncTodayDoses(snapshot.current?.patient?.id)
           return snapshot.current
         }
+        if (method === 'setColdWave') {
+          const [patientId, active] = args
+          if (snapshot.current?.patient?.id !== patientId) throw new Error('The selected patient has changed.')
+          const status = await service.setColdWave(patientId, active)
+          const current = snapshot.current
+          update({ ...current, preferences: applyColdWaveStatus(current.preferences, status) })
+          try { update(await service.load(patientId)) }
+          catch (failure) {
+            if (failure.status === 401) throw failure
+            throw new Error('The workspace could not refresh. Retry the refresh to check the saved data.')
+          }
+          return status
+        }
         if (['confirmDose', 'skipDose', 'snoozeDose'].includes(method)) {
           const response = await service[method](...args)
           if (response?.dose) {
@@ -139,23 +157,69 @@ export function AppProvider({ children }) {
   const hasSession = Boolean(data?.session)
   const sessionId = data?.session?.id
   useEffect(() => {
-    if (demo || !sessionId) { setPushSession(null); return }
+    if (demo || !sessionId) { setPushSession(null); setPushError(null); return }
     let active = true
-    syncPushSubscription().then(result => {
-      if (active && result.status === 'synced') setPushSession(sessionId)
-    }).catch(() => {})
-    return () => { active = false }
+    let syncing = false
+    async function sync() {
+      if (syncing || pushBusy.current || document.visibilityState === 'hidden') return
+      syncing = true
+      const seq = ++pushSeq.current
+      try {
+        const result = await syncPushSubscription()
+        if (active && seq === pushSeq.current) {
+          setPushSession(result.status === 'synced' ? sessionId : null)
+          setPushError(null)
+        }
+      } catch (failure) {
+        if (active && seq === pushSeq.current) setPushError({ sessionId, message: failure.message })
+      } finally {
+        syncing = false
+      }
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    document.addEventListener('visibilitychange', sync)
+    navigator.serviceWorker?.addEventListener('controllerchange', sync)
+    return () => {
+      active = false
+      window.removeEventListener('focus', sync)
+      document.removeEventListener('visibilitychange', sync)
+      navigator.serviceWorker?.removeEventListener('controllerchange', sync)
+    }
   }, [sessionId])
   async function setPushEnabled(enabled) {
-    if (!enabled) {
-      await unsubscribeFromPush()
-      setPushSession(null)
-      return
+    if (pushBusy.current) return
+    pushBusy.current = true
+    pushSeq.current += 1
+    setPushError(null)
+    try {
+      if (!enabled) {
+        try { await unsubscribeFromPush() }
+        finally { setPushSession(null) }
+        return
+      }
+      const result = await subscribeToPush()
+      if (result.status !== 'subscribed') throw new Error(({ denied: 'Browser notifications are blocked.',
+        default: 'Browser notification permission was not granted.',
+        unconfigured: 'Browser notifications are not configured.' })[result.status] || 'Browser notifications are unavailable here.')
+      setPushSession(sessionId)
+    } finally {
+      pushBusy.current = false
     }
-    const result = await subscribeToPush()
-    if (result.status !== 'subscribed') throw new Error(({ denied: 'Browser notifications are blocked.',
-      unconfigured: 'Browser notifications are not configured.' })[result.status] || 'Browser notifications are unavailable here.')
-    setPushSession(sessionId)
+  }
+  const speechKey = sessionId ? `medicine.speech.${sessionId}` : null
+  useEffect(() => {
+    if (demo || !speechKey) return
+    try {
+      const saved = localStorage.getItem(speechKey)
+      setSpeech(saved === null ? null : { key: speechKey, enabled: saved === 'true' })
+    }
+    catch { setSpeech(null) }
+  }, [speechKey])
+  function setSpeechEnabled(enabled) {
+    if (!speechKey) return
+    setSpeech({ key: speechKey, enabled })
+    try { localStorage.setItem(speechKey, String(enabled)) } catch { /* Retain the in-memory preference. */ }
   }
   const awaitingPatient = data?.session?.role === 'caregiver' && data.invitations.some(invite =>
     invite.status === 'valid' && invite.expires > now.getTime())
@@ -187,7 +251,10 @@ export function AppProvider({ children }) {
     }
   }, [])
   const savedPreferences = data?.preferences ?? {}
-  const preferences = demo ? savedPreferences : { ...savedPreferences, notifications: Boolean(sessionId && pushSession === sessionId) }
+  const preferences = demo ? savedPreferences : { ...savedPreferences,
+    notifications: Boolean(sessionId && pushSession === sessionId),
+    speech: speechKey && speech?.key === speechKey ? speech.enabled : Boolean(savedPreferences.speech),
+  }
   const locale = preferences.language ?? 'en'
   const t = useCallback(key => translate(locale, key), [locale])
   const mode = preferences.mode === 'weather' ? (data?.weatherCold ? 'cold' : 'normal') : preferences.mode ?? 'normal'
@@ -230,7 +297,9 @@ export function AppProvider({ children }) {
   }, [data, doses, locale, now, preferences, run, t])
   const invitationSecret = issuedInvite && data?.session && issuedInvite.sessionId === data.session.id
     && issuedInvite.patientId === data.patient?.id ? issuedInvite.secret : null
-  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesLoading, dosesError, lastStockUpdate, setPushEnabled, dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
+  return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesLoading, dosesError, lastStockUpdate, setPushEnabled,
+    pushError: pushError?.sessionId === sessionId ? pushError?.message : '', setSpeechEnabled,
+    dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
 }
 
 export const useApp = () => useContext(Context)

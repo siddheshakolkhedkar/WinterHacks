@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { BellRing, Copy, Share2, UserRound } from 'lucide-react'
 import { Button, DoseRow, GlassCard, Notice, useAction } from '../components/ui.jsx'
 import { ColdCard } from '../components/ColdCard.jsx'
+import CaregiverAlerts from '../components/CaregiverAlerts.jsx'
 import { stockDays } from '../domain/medication.js'
 import { languages } from '../i18n/index.js'
 import { service } from '../services/api.js'
@@ -128,16 +129,14 @@ export default function Caregiver() {
     </GlassCard>
     {patient && <GlassCard><h2>{t('Today’s doses')}</h2>{doses.length ? doses.map(dose => <DoseRow key={dose.id} dose={dose} />) : <p>{t('No doses scheduled')}</p>}</GlassCard>}
     <ColdCard />
-    <GlassCard><h2><BellRing size={20} />{t('Recent alerts')}</h2>
-      {demo && <small>Demo alerts · Visible in this workspace</small>}
+    {demo ? <GlassCard><h2><BellRing size={20} />{t('Recent alerts')}</h2>
+      <small>Demo alerts · Visible in this workspace</small>
       {!data.alerts.length && !low.length && <p>{t('No recent alerts.')}</p>}
       {low.map(medicine => <p className="notice" key={medicine.id}>{medicine.name} · Low stock · {stockDays(medicine)} days remaining</p>)}
-      {data.alerts.slice(0, 5).map(alert => demo
-        ? <p className="alert-row" key={alert.key}>{alert.medicine} · {alert.type === 'scan-help' ? 'Help requested' : 'Dose unconfirmed'} · {alert.time}</p>
-        : <p className="alert-row" key={alert.id ?? alert.medicine_id}>{alert.kind === 'low_stock'
-          ? [alert.brand_name, t('Low stock'), `${alert.estimated_days_remaining} ${t('days remaining')}`].filter(Boolean).join(' · ')
-          : [alert.title, alert.message].filter(Boolean).join(' · ')}</p>)}
-    </GlassCard>
+      {data.alerts.slice(0, 5).map(alert => <p className="alert-row" key={alert.key}>
+        {alert.medicine} · {alert.type === 'scan-help' ? 'Help requested' : 'Dose unconfirmed'} · {alert.time}
+      </p>)}
+    </GlassCard> : <CaregiverAlerts key={`${data.session.id}:${patient?.id}:${patient?.linked}`} patient={patient} />}
     {data.updated && <p className="form-note">Last updated {new Date(data.updated).toLocaleString()}</p>}
   </div>
 }

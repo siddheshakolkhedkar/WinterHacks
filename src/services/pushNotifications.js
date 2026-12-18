@@ -31,7 +31,7 @@ export function getNotificationPermission(env = typeof window !== 'undefined' ? 
 
 export async function getCurrentSubscription(nav = typeof navigator !== 'undefined' ? navigator : null) {
   const registration = await pushRegistration(nav)
-  return registration?.pushManager.getSubscription() ?? null
+  return registration?.pushManager?.getSubscription() ?? null
 }
 
 async function pushRegistration(nav) {
@@ -62,9 +62,10 @@ export async function subscribeToPush({ fetcher = fetch, cookies, env = typeof w
   }
 
   const registration = await pushRegistration(nav)
-  if (!registration) return { status: 'unsupported', subscription: null }
+  if (!registration?.pushManager) return { status: 'unsupported', subscription: null }
   let subscription = await registration.pushManager.getSubscription()
-  if (!subscription) {
+  const newSubscription = !subscription
+  if (newSubscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(keyInfo.public_key),
@@ -72,7 +73,12 @@ export async function subscribeToPush({ fetcher = fetch, cookies, env = typeof w
   }
 
   const json = subscription.toJSON()
-  await api.subscribePush({ endpoint: json.endpoint, keys: json.keys })
+  try {
+    await api.subscribePush({ endpoint: json.endpoint, keys: json.keys })
+  } catch (failure) {
+    if (newSubscription) await subscription.unsubscribe().catch(() => {})
+    throw failure
+  }
   return { status: 'subscribed', subscription }
 }
 

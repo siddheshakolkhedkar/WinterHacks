@@ -97,3 +97,25 @@ test('service worker payload parsing and notification click target stay privacy-
   assert.equal(resolveSafeTargetUrl('https://evil.example/steal', 'https://app.example'), 'https://app.example/#/patient')
   assert.equal(resolveSafeTargetUrl('/#/caregiver', 'https://app.example'), 'https://app.example/#/caregiver')
 })
+
+test('a failed server subscription removes the newly created browser subscription', async () => {
+  let removed = false
+  const env = { Notification: { permission: 'granted' }, PushManager: {} }
+  const nav = { serviceWorker: { getRegistration: async () => ({ active: {}, pushManager: {
+    getSubscription: async () => null,
+    subscribe: async () => ({
+      toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/test', keys: { p256dh: 'x', auth: 'y' } }),
+      unsubscribe: async () => { removed = true },
+    }),
+  } }) } }
+  await assert.rejects(subscribeToPush({ env, nav, cookies: () => '', fetcher: async path =>
+    path.endsWith('/public-key') ? Response.json({ configured: true, public_key: 'AA' }) : Response.json({}, { status: 503 }),
+  }), { status: 503 })
+  assert.equal(removed, true)
+})
+
+test('background push synchronization never asks for notification permission', async () => {
+  const env = { Notification: { permission: 'default', requestPermission: () => assert.fail('Unexpected prompt') }, PushManager: {} }
+  const nav = { serviceWorker: {} }
+  assert.deepEqual(await syncPushSubscription({ env, nav, fetcher: () => assert.fail('Unexpected request') }), { status: 'skipped' })
+})

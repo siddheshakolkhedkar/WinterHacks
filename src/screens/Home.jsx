@@ -15,7 +15,7 @@ export function Greeting({ name }) {
 }
 
 export default function Home() {
-  const { data, demo, doses, dosesLoading, dosesError, dosesFor, locale, now, preferences, run, setPushEnabled, t } = useApp()
+  const { data, demo, doses, dosesLoading, dosesError, dosesFor, locale, now, preferences, run, pushError, setPushEnabled, t } = useApp()
   const { act, pending, error } = useAction()
   const tomorrow = new Date(now)
   tomorrow.setDate(now.getDate() + 1)
@@ -34,7 +34,7 @@ export default function Home() {
       })}>
         <Bell size={15} />{t(preferences.notifications ? 'Reminders enabled' : 'Enable reminders')}</Button>
     </div>
-    <Notice>{t(dosesError || error)}</Notice>
+    <Notice>{t(error || pushError || dosesError)}</Notice>
     <ColdCard />
     {!demo && dosesLoading && !activeDoses.length && <GlassCard><p>{t('Loading doses...')}</p></GlassCard>}
     {due && <GlassCard className="due-card">

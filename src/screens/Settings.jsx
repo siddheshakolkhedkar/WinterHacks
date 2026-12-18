@@ -2,19 +2,25 @@ import React, { useState } from 'react'
 import { Bell, Download, Languages, LogOut, Snowflake, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, useAction } from '../components/ui.jsx'
+import { ReminderPolicyDetails } from '../components/ColdCard.jsx'
 import { policy } from '../domain/medication.js'
+import { coldWaveMode } from '../domain/reminders.js'
 import { languages } from '../i18n/index.js'
 import { notificationPermission, speak } from '../services/browser.js'
 import { useApp } from '../state/AppState.jsx'
 
 export default function Settings() {
-  const { data, preferences, install, setInstall, run, demo, setPushEnabled, locale, t } = useApp()
+  const { data, preferences, install, setInstall, run, demo, pushError, setPushEnabled, setSpeechEnabled, locale, t } = useApp()
   const { act, pending, error } = useAction()
   const [confirm, setConfirm] = useState('')
   const [unlinkId, setUnlinkId] = useState(null)
   const [instructions, setInstructions] = useState(false)
   const navigate = useNavigate()
   const role = data.session.role
+  const patient = data.patient
+  const coldMode = coldWaveMode(preferences)
+  const canManageCold = Boolean(patient && (role === 'patient' || patient.linked) &&
+    ['normal', 'simulation', 'manual'].includes(coldMode))
   const change = next => run('mutate', 'preferences', next)
   const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone
   return <div className="stack">
@@ -53,19 +59,34 @@ export default function Settings() {
       }} />{t('Browser notifications')}</label>
       <label className="toggle"><input type="checkbox" disabled={pending} checked={preferences.speech} onChange={event => {
         const speech = event.target.checked
-        act(() => change({ speech }))
+        if (demo) act(() => change({ speech }))
+        else setSpeechEnabled(speech)
       }} />{t('Spoken reminders')}</label>
       {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Spoken reminders'), locale))}>{t('Test spoken playback')}</Button>}
       <small>{t(demo ? 'Reminder playback and notifications depend on browser support and an open app.' : 'Browser notifications require a supported browser.')}</small>
     </GlassCard>
     <GlassCard className="stack cold-card"><h2><Snowflake size={20} />{t('Cold Wave Care')}</h2>
-      <label>{t('Activation')}<select value={preferences.mode} disabled={pending || !demo} onChange={event => { const mode = event.target.value; act(() => change({ mode })) }}>
-        <option value="normal">{t('Normal')}</option><option value="weather">{t('Weather-triggered')}</option>{demo && <option value="cold">{t('Simulated cold wave')}</option>}{demo && <option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} min</option>}
-        {!demo && <option value="cold_wave">{t(preferences.cold_wave_source === 'simulation' ? 'Simulated cold wave' : 'Cold Wave Care')}</option>}
-      </select></label>
-      {preferences.mode === 'weather' && demo && <small>Live weather activation will be available with the backend.</small>}
+      {demo ? <>
+        <label>{t('Activation')}<select value={preferences.mode} disabled={pending} onChange={event => { const mode = event.target.value; act(() => change({ mode })) }}>
+          <option value="normal">{t('Normal')}</option><option value="weather">{t('Weather-triggered')}</option>
+          <option value="cold">{t('Simulated cold wave')}</option><option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} min</option>
+        </select></label>
+        {preferences.mode === 'weather' && <small>Live weather activation will be available with the backend.</small>}
+      </> : <>
+        <label>{t('Activation')}<select value={coldMode} disabled={pending || !canManageCold} onChange={event => {
+          const active = event.target.value === 'simulation'
+          act(() => run('setColdWave', patient.id, active))
+        }}>
+          <option value="normal">{t('Normal')}</option>
+          <option value="simulation" disabled={coldMode === 'manual'}>{t('Simulated cold wave')}</option>
+          {coldMode === 'weather' && <option value="weather">{t('Weather-triggered')}</option>}
+          {coldMode === 'manual' && <option value="manual">{t('Manually activated')}</option>}
+          {coldMode === 'active' && <option value="active">{t('Cold Wave Care')}</option>}
+        </select></label>
+        {patient && <ReminderPolicyDetails />}
+      </>}
       {[['stock', 'Early stock warnings'], ['warm', 'Keep-warm message']].map(([key, name]) => <label className="toggle" key={key}>
-        <input type="checkbox" disabled={pending} checked={preferences[key]} onChange={event => { const value = event.target.checked; act(() => change({ [key]: value })) }} />{t(name)}</label>)}
+        <input type="checkbox" disabled={pending || !demo} checked={preferences[key]} onChange={event => { const value = event.target.checked; act(() => change({ [key]: value })) }} />{t(name)}</label>)}
     </GlassCard>
     <div><Button variant="soft" onClick={() => setConfirm('logout')}><LogOut size={17} />{t('Log out')}</Button></div>
     {demo && <GlassCard className="stack demo-panel"><h2>{t('Demo controls')}</h2><p>Load a separate sample workspace with preconfigured medicines, doses and history.</p>
@@ -75,7 +96,7 @@ export default function Settings() {
         await run('mutate', 'sample-role', { role: other }); navigate('/' + other)
       })}>View this sample as {role === 'patient' ? 'caregiver' : 'patient'}</Button>}
     </GlassCard>}
-    <Notice>{t(error)}</Notice>
+    <Notice>{t(error || pushError)}</Notice>
     {confirm && <Confirm title={confirm === 'unlink' ? 'Unlink this relationship?' : 'Log out?'} onClose={() => setConfirm('')}
       onConfirm={async () => {
         if (confirm === 'unlink') await run('unlink', unlinkId)
