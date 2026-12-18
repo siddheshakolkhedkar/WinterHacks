@@ -14,8 +14,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icons/medicine.svg', 'icons/sample-pack.svg'],
+        includeAssets: ['icons/medicine.svg', 'icons/sample-pack.svg', 'sw-push.js'],
         workbox: {
+          importScripts: ['/sw-push.js'],
           globPatterns: ['**/*.{html,js,css,woff2,svg,png,webmanifest}'],
           navigateFallbackDenylist: [/^\/api\/v1(?:[/?]|$)/],
           runtimeCaching: [{

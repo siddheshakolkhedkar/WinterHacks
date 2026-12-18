@@ -20,6 +20,7 @@ from app.schemas.doses import (
 )
 from app.services.dose_generator import DEFAULT_SCHEDULING_TIMEZONE, generate_doses_for_date
 from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.reminder_policy import policy_for_care_mode
 
 KOLKATA_TZ = ZoneInfo(DEFAULT_SCHEDULING_TIMEZONE)
 DoseAction = Literal["confirm", "skip", "snooze"]
@@ -331,8 +332,14 @@ def snooze_dose(
     images = _load_reference_images(db, {med_id})
     current_utc = now_utc if now_utc is not None else datetime.now(UTC)
 
-    # Prevent duplicate retries from extending an already active future snooze.
-    if dose.repeat_reminder_due_at is not None and dose.repeat_reminder_due_at > current_utc:
+    # Prevent duplicate retries from extending an already active patient snooze,
+    # while still allowing a first snooze to override the automatic policy repeat time.
+    automatic_repeat_at = dose.scheduled_at + policy_for_care_mode(dose.care_mode).repeat_delay
+    if (
+        dose.repeat_reminder_due_at is not None
+        and dose.repeat_reminder_due_at > current_utc
+        and dose.repeat_reminder_due_at != automatic_repeat_at
+    ):
         return DoseActionResponse(
             dose=_to_dose_item(dose, patient_id, med_id, images),
             idempotent=True,
