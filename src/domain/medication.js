@@ -5,8 +5,52 @@ export const policy = Object.freeze({
 })
 
 export const statuses = {
-  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed',
+  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled',
   correct: 'Correct', wrong: 'Wrong', uncertain: 'Not sure',
+}
+
+export function formatIstTime(isoTimestamp) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(isoTimestamp))
+}
+
+export function mapBackendDose(item, now = new Date()) {
+  const snap = item.medicine_identity_snapshot ?? {}
+  const starts = new Date(item.scheduled_at).getTime()
+  let status = item.status
+  if (item.status === 'pending') {
+    status = now.getTime() < starts ? 'upcoming' : 'due'
+  }
+  const ingredients = Array.isArray(snap.ingredients) && snap.ingredients.length
+    ? snap.ingredients
+    : snap.composition_text
+      ? [{ name: snap.composition_text }]
+      : []
+  const quantityNum = Number(item.dose_quantity)
+  return {
+    id: item.id,
+    scheduleId: item.schedule_id,
+    patientId: item.patient_id,
+    day: item.local_date,
+    time: formatIstTime(item.scheduled_at),
+    starts,
+    status,
+    backendStatus: item.status,
+    snoozedUntil: item.repeat_reminder_due_at ? new Date(item.repeat_reminder_due_at).getTime() : undefined,
+    referenceImages: item.reference_images ?? [],
+    medicine: {
+      id: item.medicine_id,
+      name: snap.brand_name || snap.generic_label || 'Medicine',
+      form: snap.formulation || item.dose_unit,
+      quantity: Number.isFinite(quantityNum) ? quantityNum : item.dose_quantity,
+      ingredients,
+      photo: null,
+    },
+  }
 }
 
 export function dateKey(date = new Date()) {
