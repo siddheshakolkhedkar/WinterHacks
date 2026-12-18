@@ -5,6 +5,8 @@ import { label, stockDays } from '../domain/medication.js'
 import { service } from '../services/api.js'
 import { photoData } from '../services/browser.js'
 import { useApp } from '../state/AppState.jsx'
+import ReferencePhoto from '../components/ReferencePhoto.jsx'
+import MedicineEditor from './MedicineEditor.jsx'
 
 const blankIngredient = () => ({ name: '', strength: '', unit: 'mg' })
 const blankMedicine = () => ({ name: '', ingredients: [blankIngredient()], form: '', release: '', times: ['08:00'], quantity: '1', stock: '', photo: '' })
@@ -69,31 +71,68 @@ function MedicineForm({ medicine, onClose }) {
 }
 
 function MedicineRow({ medicine, onEdit, onArchive }) {
-  const days = stockDays(medicine)
+  const { demo, t } = useApp()
+  const days = demo ? stockDays(medicine) : null
   const scale = Math.max(7, days ?? 0)
+  const images = medicine.images ?? []
+  const reference = images.find(image => image.is_primary && image.url) ?? images.find(image => image.url) ?? images[0]
+  const times = demo ? medicine.times : [...new Set((medicine.daily_schedules ?? [])
+    .filter(row => row.is_active).map(row => row.scheduled_time.slice(0, 5)))]
   return <GlassCard className="medicine-row stack">
-    <div className="media-row"><PhotoTile medicine={medicine} /><div><h2>{medicine.name}</h2><small>{label(medicine)}</small><p>{medicine.times.join(' · ')}</p></div>
-      {onEdit && <Button className="icon-button" variant="soft" aria-label={'Edit ' + medicine.name} onClick={onEdit}><Pencil size={19} /></Button>}</div>
+    <div className="media-row">{demo ? <PhotoTile medicine={medicine} /> : <ReferencePhoto medicine={medicine} reference={reference} />}
+      <div><h2>{medicine.name}</h2><small>{demo ? label(medicine) : medicine.display_strength}</small><p>{times.join(' · ')}</p></div>
+      {onEdit && <Button className="icon-button" variant="soft" aria-label={t('Edit') + ' ' + medicine.name} onClick={onEdit}><Pencil size={19} /></Button>}</div>
     {days !== null && <div><progress max={scale} value={days} aria-label={medicine.name + ' estimated days of stock'} /><small>{medicine.stock} units · {days} estimated days remaining</small></div>}
-    {onArchive && <Button className="outline-button" variant="soft" onClick={onArchive}>Discontinue</Button>}
+    {!demo && medicine.stock_quantity != null && <small>{t('Stock')} · {medicine.stock_quantity} {medicine.stock_unit}
+      {medicine.low_stock_threshold != null && <> · {t('Low-stock threshold')} {medicine.low_stock_threshold}</>}</small>}
+    {onArchive && <Button className="outline-button" variant="soft" onClick={onArchive}>{t('Discontinue')}</Button>}
   </GlassCard>
 }
 
 export default function Medicines() {
-  const { data, run } = useApp()
+  const { data, run, demo, t } = useApp()
   const [edit, setEdit] = useState(null)
   const [archive, setArchive] = useState(null)
-  if (!data.patient) return <GlassCard className="stack"><h2>No patient yet</h2><p>Create a patient profile before adding medicines.</p><Button to="/patient-setup">Set up patient</Button></GlassCard>
+  const [refreshError, setRefreshError] = useState('')
+  const [checkPatient, setCheckPatient] = useState(null)
+  const { act, pending } = useAction()
+  if (!data.patient) return <GlassCard className="stack"><h2>{t('No patient yet')}</h2><p>{t('Create a patient profile before adding medicines.')}</p><Button to="/patient-setup">{t('Set up patient')}</Button></GlassCard>
+  const patientId = data.patient.id
+  const checkNeeded = !demo && checkPatient === patientId
   const active = data.medicines.filter(item => !item.archived)
   const archived = data.medicines.filter(item => item.archived)
+  async function refresh() {
+    try {
+      const workspace = await run('refresh')
+      if (workspace?.patient?.id === checkPatient) setCheckPatient(null)
+      setRefreshError('')
+    } catch {
+      setRefreshError('The workspace could not refresh. Retry the refresh to check the saved data.')
+    }
+  }
+  function open(medicine) { setEdit({ medicine, patientId }) }
   return <div className="stack medicines-screen">
-    {!active.length && <GlassCard><h2>No active medicines</h2><p>Use the add button to register a medicine and its schedule.</p></GlassCard>}
-    {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => setEdit(medicine)} onArchive={() => setArchive(medicine)} />)}
-    {archived.length > 0 && <section className="stack"><h2>Archived medicines</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}
-    <Button variant="accent" className="fab icon-button" aria-label="Add medicine" onClick={() => setEdit('new')}><Plus size={29} /></Button>
-    {edit && <MedicineForm medicine={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-    {archive && <Confirm title={'Discontinue ' + archive.name + '?'} onClose={() => setArchive(null)} onConfirm={() => run('mutate', 'archive', { id: archive.id })}>
-      Future reminders will end. Previous dose records will stay in the calendar.
+    {refreshError && <div><Notice>{t(refreshError)}</Notice><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Retry workspace refresh')}</Button></div>}
+    {checkNeeded && !edit && <GlassCard className="stack">
+      <Notice>{t('Registration may have saved. Check the medicine list before starting another registration.')}</Notice>
+      <div><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Check medicine list')}</Button></div>
+    </GlassCard>}
+    {!active.length && <GlassCard><h2>{t('No active medicines')}</h2><p>{t('Use the add button to register a medicine and its schedule.')}</p></GlassCard>}
+    {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => open(medicine)} onArchive={() => setArchive({ medicine, patientId })} />)}
+    {archived.length > 0 && <section className="stack"><h2>{t('Archived medicines')}</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}
+    <Button variant="accent" className="fab icon-button" aria-label={t('Add medicine')} disabled={checkNeeded} onClick={() => open(null)}><Plus size={29} /></Button>
+    {edit && edit.patientId === patientId && (demo
+      ? <MedicineForm medicine={edit.medicine} onClose={() => setEdit(null)} />
+      : <MedicineEditor medicine={edit.medicine} onClose={() => setEdit(null)}
+        onUncertainCreate={() => setCheckPatient(patientId)} onCreationChecked={() => setCheckPatient(null)} />)}
+    {archive && archive.patientId === patientId && <Confirm title={t('Discontinue') + ' ' + archive.medicine.name + '?'} onClose={() => setArchive(null)} onConfirm={async () => {
+      if (demo) await run('mutate', 'archive', { id: archive.medicine.id })
+      else {
+        await service.archiveMedicine(archive.medicine.id)
+        await refresh()
+      }
+    }}>
+      {t('Previous dose records will stay in the calendar.')}
     </Confirm>}
   </div>
 }

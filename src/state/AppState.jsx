@@ -98,7 +98,7 @@ export function AppProvider({ children }) {
   const t = useCallback(key => translate(locale, key), [locale])
   const mode = preferences.mode === 'weather' ? (data?.weatherCold ? 'cold' : 'normal') : preferences.mode ?? 'normal'
   const thresholds = data?.policy?.[mode] ?? policy[mode] ?? policy.normal
-  const dosesFor = day => getDoses(data?.medicines ?? [], data?.records ?? {}, day, now)
+  const dosesFor = day => getDoses(demo ? data?.medicines ?? [] : [], data?.records ?? {}, day, now)
   const today = dateKey(now)
   const doses = dosesFor(today).map(dose => {
     if (dose.status === 'due' && now.getTime() >= dose.starts + thresholds.escalation * 60000) return { ...dose, status: 'unconfirmed' }

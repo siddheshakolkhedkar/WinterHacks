@@ -31,7 +31,8 @@ export function createApiService({
 } = {}) {
   async function request(path, { method = 'GET', body, csrf = true } = {}) {
     const headers = { Accept: 'application/json' }
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const multipart = body instanceof FormData
+    if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
     if (method !== 'GET' && csrf) {
       const token = csrfToken(cookies())
       if (token) headers['X-CSRF-Token'] = token
@@ -40,11 +41,12 @@ export function createApiService({
     try {
       response = await fetcher('/api/v1' + path, {
         method, headers, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
       })
     } catch {
       throw new Error('Could not reach the Medicine Assistant service. Check your connection and try again.')
     }
+    if (response.status === 204) return undefined
     const result = await response.json().catch(() => null)
     if (!response.ok) throw new ApiError(response.status, result?.detail)
     if (result === null) throw new Error('The Medicine Assistant service returned an unexpected response.')
@@ -52,6 +54,8 @@ export function createApiService({
   }
 
   const profile = id => '/caregiver/patients/' + encodeURIComponent(id)
+  const medicine = id => '/medicines/' + encodeURIComponent(id)
+  const schedule = id => '/schedules/' + encodeURIComponent(id)
   const unavailable = async () => { throw new Error('This feature is currently available in demo mode only.') }
   return {
     load: patientId => request('/workspace' + (patientId ? '?' + new URLSearchParams({ patient_id: patientId }) : '')),
@@ -64,6 +68,24 @@ export function createApiService({
     invitation: token => request('/invitations/lookup', { method: 'POST', body: { token }, csrf: false }),
     accept: token => request('/invitations/accept', { method: 'POST', body: { token } }),
     unlink: id => request('/caregiver/links/' + encodeURIComponent(id), { method: 'DELETE' }),
+    getMedicine: id => request(medicine(id)),
+    createMedicine: body => request('/medicines', { method: 'POST', body }),
+    editMedicine: (id, body) => request(medicine(id), { method: 'PATCH', body }),
+    archiveMedicine: id => request(medicine(id), { method: 'DELETE' }),
+    updateStock: (id, body) => request(medicine(id) + '/stock', { method: 'PATCH', body }),
+    listMedicineImages: id => request(medicine(id) + '/images'),
+    uploadMedicineImage: (id, file, { imageType, primary, confirmed }) => {
+      const body = new FormData()
+      body.set('file', file)
+      body.set('image_type', imageType)
+      body.set('confirm_reference', String(confirmed))
+      body.set('is_primary', String(primary))
+      return request(medicine(id) + '/images', { method: 'POST', body })
+    },
+    deleteMedicineImage: (id, imageId) => request(medicine(id) + '/images/' + encodeURIComponent(imageId), { method: 'DELETE' }),
+    createSchedule: body => request('/schedules', { method: 'POST', body }),
+    editSchedule: (id, body) => request(schedule(id), { method: 'PATCH', body }),
+    archiveSchedule: id => request(schedule(id), { method: 'DELETE' }),
     mutate: unavailable,
     scan: unavailable,
     extract: unavailable,

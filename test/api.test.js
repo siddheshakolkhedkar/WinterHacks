@@ -74,3 +74,34 @@ test('surfaces authentication and network errors in API mode', async () => {
   const html = harness(() => '', () => new Response('<!doctype html>'))
   await assert.rejects(html.service.load(), /unexpected response/)
 })
+
+test('medicine and schedule writes use UUIDs, multipart files and CSRF', async () => {
+  const { service, calls } = harness(() => 'medicine_csrf=test', (path, request) =>
+    request.method === 'DELETE' && path.includes('/images/') ? new Response(null, { status: 204 }) : Response.json({}))
+  const file = new File(['fixture'], 'pack.jpg', { type: 'image/jpeg' })
+  await service.createMedicine({ patient_id: 'patient', brand_name: 'Fixture' })
+  await service.getMedicine('medicine')
+  await service.editMedicine('medicine', { confirm_identity: true })
+  await service.updateStock('medicine', { stock_quantity: '1.25', low_stock_threshold: '0.5' })
+  await service.uploadMedicineImage('medicine', file, { imageType: 'front', primary: true, confirmed: true })
+  await service.listMedicineImages('medicine')
+  assert.equal(await service.deleteMedicineImage('medicine', 'image'), undefined)
+  await service.createSchedule({ medicine_id: 'medicine', scheduled_time: '08:00' })
+  await service.editSchedule('schedule', { dose_quantity: '0.5' })
+  await service.archiveSchedule('schedule')
+  await service.archiveMedicine('medicine')
+  assert.deepEqual(calls.map(call => [call.method, call.path]), [
+    ['POST', '/api/v1/medicines'], ['GET', '/api/v1/medicines/medicine'], ['PATCH', '/api/v1/medicines/medicine'],
+    ['PATCH', '/api/v1/medicines/medicine/stock'], ['POST', '/api/v1/medicines/medicine/images'],
+    ['GET', '/api/v1/medicines/medicine/images'], ['DELETE', '/api/v1/medicines/medicine/images/image'],
+    ['POST', '/api/v1/schedules'], ['PATCH', '/api/v1/schedules/schedule'], ['DELETE', '/api/v1/schedules/schedule'],
+    ['DELETE', '/api/v1/medicines/medicine'],
+  ])
+  for (const call of calls.filter(call => call.method !== 'GET')) assert.equal(call.headers['X-CSRF-Token'], 'test')
+  const multipart = calls[4]
+  assert.equal(multipart.headers['Content-Type'], undefined)
+  assert.equal(multipart.body.get('file').name, 'pack.jpg')
+  assert.equal(multipart.body.get('image_type'), 'front')
+  assert.equal(multipart.body.get('is_primary'), 'true')
+  assert.equal(multipart.body.get('confirm_reference'), 'true')
+})

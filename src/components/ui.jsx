@@ -38,8 +38,8 @@ export function StatusChip({ status }) {
   return <span className={'status status-' + status}><Icon size={15} aria-hidden />{t(statuses[status] ?? status)}</span>
 }
 
-export function PhotoTile({ medicine }) {
-  return <span className="photo-tile">{medicine.photo ? <img src={medicine.photo} alt={medicine.name + ' reference packaging'} /> : <Pill aria-hidden />}</span>
+export function PhotoTile({ medicine, onError, onLoad }) {
+  return <span className="photo-tile">{medicine.photo ? <img src={medicine.photo} alt={medicine.name + ' reference packaging'} referrerPolicy="no-referrer" onError={onError} onLoad={onLoad} /> : <Pill aria-hidden />}</span>
 }
 
 export function DoseRow({ dose, onClick }) {
