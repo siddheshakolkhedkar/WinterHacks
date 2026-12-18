@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     frontend_url: str | None = None
     app_timezone: str = "Asia/Kolkata"
     demo_mode: bool = False
+    scheduler_secret: SecretStr | None = None
     vapid_public_key: str | None = None
     vapid_private_key: SecretStr | None = None
     vapid_subject: str | None = None

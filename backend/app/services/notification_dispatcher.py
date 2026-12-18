@@ -51,11 +51,12 @@ def dispatch_pending_notifications(
     batch_size: int = 50,
     max_retries: int = _DEFAULT_MAX_RETRIES,
     settings: Settings | None = None,
-    send_fn: Callable[[PushSubscription, dict[str, Any], Settings], PushSendResult] = send_web_push,
+    send_fn: Callable[[PushSubscription, dict[str, Any], Settings], PushSendResult] | None = None,
     notifications_enabled: bool | Callable[[UUID], bool] = True,
     commit_phases: bool = True,
 ) -> DispatchSummary:
     """Claim, send via Web Push outside DB locks, and record delivery outcomes."""
+    active_send_fn = send_fn if send_fn is not None else send_web_push
     resolved_settings = settings if settings is not None else get_settings()
     current_utc = (now_utc if now_utc is not None else datetime.now(UTC)).astimezone(UTC)
     summary = DispatchSummary()
@@ -139,7 +140,7 @@ def dispatch_pending_notifications(
     for notif_id, sub_pairs, payload in claimed:
         per_device: list[tuple[UUID, PushSendResult]] = []
         for sub_id, sub in sub_pairs:
-            result = send_fn(sub, payload, resolved_settings)
+            result = active_send_fn(sub, payload, resolved_settings)
             per_device.append((sub_id, result))
         delivery_results.append((notif_id, per_device))
 
