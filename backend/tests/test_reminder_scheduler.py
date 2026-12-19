@@ -302,6 +302,20 @@ def test_delayed_execution_policy_persistence_and_ist_midnight(postgres_sessions
         assert db.get(DoseRecord, d_late.id).status == DoseStatus.UNCONFIRMED
 
 
+def test_scheduler_processes_prior_day_doses_after_ist_midnight(postgres_sessions) -> None:
+    now = datetime(2026, 12, 19, 18, 35, tzinfo=UTC)  # 00:05 IST on Dec 20
+    with postgres_sessions() as db:
+        _, _, _, _, prior = _setup_patient_with_dose(db, scheduled_time=time(23, 55), dose_date=date(2026, 12, 19))
+        summary = run_reminder_cycle(db, now)
+        assert summary.initial_reminders_created == 1
+        assert db.scalar(select(Notification.dose_record_id).where(
+            Notification.type == NotificationType.MEDICATION_REMINDER
+        )) == prior.id
+        assert db.scalar(select(DoseRecord.id).where(
+            DoseRecord.schedule_id == prior.schedule_id, DoseRecord.scheduled_at == prior.scheduled_at + timedelta(days=1)
+        )) is not None
+
+
 def test_concurrent_scheduler_and_confirmation_safety(postgres_sessions) -> None:
     t0 = datetime(2026, 12, 17, 2, 30, tzinfo=UTC)
     with postgres_sessions() as db:

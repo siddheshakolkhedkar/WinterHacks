@@ -152,7 +152,8 @@ def _is_low_stock(medicine: Medicine) -> bool:
 
 
 def _deduct_stock_for_dose(db: Session, medicine_id: UUID, dose: DoseRecord) -> StockUpdateSummary:
-    medicine = db.scalar(select(Medicine).where(Medicine.id == medicine_id).with_for_update())
+    # The caller already holds the medicine write lock.
+    medicine = db.get(Medicine, medicine_id, populate_existing=True)
     if medicine is None or medicine.stock_quantity is None:
         return StockUpdateSummary(
             status="missing",
@@ -210,6 +211,7 @@ def get_today_doses(
             Medicine.patient_id == patient.id,
             DoseRecord.scheduled_at >= start_utc,
             DoseRecord.scheduled_at < end_utc,
+            DoseRecord.status != DoseStatus.CANCELLED,
         )
         .order_by(DoseRecord.scheduled_at.asc(), DoseRecord.id.asc())
     ).all()
@@ -243,12 +245,19 @@ def get_dose_detail(db: Session, user: User, dose_id: UUID) -> DoseItem:
 
 def _lock_patient_dose(db: Session, user: User, dose_id: UUID) -> tuple[DoseRecord, UUID, UUID]:
     patient = _require_owning_patient(db, user)
+    # Catalog writes lock the medicine before cancelling its doses. Use the same order for dose actions.
+    med_id = db.scalar(select(Medicine.id).join(MedicationSchedule, MedicationSchedule.medicine_id == Medicine.id)
+        .join(DoseRecord, DoseRecord.schedule_id == MedicationSchedule.id)
+        .where(DoseRecord.id == dose_id, Medicine.patient_id == patient.id).with_for_update(of=Medicine, key_share=True))
+    if med_id is None:
+        raise HTTPException(404, "Dose record not found.")
     row = db.execute(
         select(DoseRecord, Medicine.id)
         .join(MedicationSchedule, DoseRecord.schedule_id == MedicationSchedule.id)
         .join(Medicine, MedicationSchedule.medicine_id == Medicine.id)
         .where(DoseRecord.id == dose_id, Medicine.patient_id == patient.id)
         .with_for_update(of=DoseRecord)
+        .execution_options(populate_existing=True)
     ).first()
     if row is None:
         raise HTTPException(404, "Dose record not found.")

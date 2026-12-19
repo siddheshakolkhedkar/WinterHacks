@@ -5,9 +5,11 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models import DoseRecord, MedicationSchedule, Medicine, MedicineImage, PatientProfile, Prescription, User
+from app.models import DoseRecord, MedicationSchedule, Medicine, MedicineImage, Notification, PatientProfile, Prescription, User
+from app.models.notifications import NotificationStatus, NotificationType
 from app.schemas.medicines import MedicineCreate, MedicineFields
 from app.services.patient_access import accessible_profiles, require_patient_access
+from app.services.schedule_reconciliation import discontinue_schedule, reconcile_edited_schedule
 
 IDENTITY_FIELDS = {"brand_name", "generic_label", "composition_text", "ingredients", "formulation", "manufacturer"}
 REQUIRED_SCHEDULE_FIELDS = {"scheduled_time", "dose_quantity", "dose_unit", "start_date"}
@@ -31,7 +33,8 @@ def get_medicine(db: Session, user: User, medicine_id: UUID, *, write: bool = Fa
     if patient_id is None:
         raise HTTPException(404, "Medicine not found.")
     catalog_patient(db, user, patient_id, write=write)
-    return db.get(Medicine, medicine_id, with_for_update=write)
+    # Keep write serialization while allowing the scheduler's foreign-key checks.
+    return db.get(Medicine, medicine_id, with_for_update={"key_share": True} if write else None, populate_existing=write)
 
 
 def active_medicine(medicine: Medicine) -> None:
@@ -97,11 +100,15 @@ def save_identity(db: Session, medicine: Medicine, body: MedicineFields, user: U
 
 
 def discontinue_medicine(db: Session, medicine: Medicine) -> None:
-    if medicine.is_active:
-        medicine.is_active = False
-        db.execute(update(MedicationSchedule).where(
-            MedicationSchedule.medicine_id == medicine.id, MedicationSchedule.is_active.is_(True),
-        ).values(is_active=False, updated_at=datetime.now(UTC)))
+    medicine.is_active = False
+    schedules = db.scalars(select(MedicationSchedule).where(MedicationSchedule.medicine_id == medicine.id)
+                           .order_by(MedicationSchedule.id).with_for_update()).all()
+    for schedule in schedules:
+        discontinue_schedule(db, schedule)
+    db.execute(update(Notification).where(Notification.medicine_id == medicine.id,
+        Notification.status == NotificationStatus.PENDING,
+        Notification.type.in_((NotificationType.LOW_STOCK_ALERT, NotificationType.WINTER_LOW_STOCK_ALERT)),
+    ).values(status=NotificationStatus.CANCELLED))
 
 
 def get_schedule(db: Session, user: User, schedule_id: UUID, *, write: bool = False) -> MedicationSchedule:
@@ -114,19 +121,13 @@ def get_schedule(db: Session, user: User, schedule_id: UUID, *, write: bool = Fa
     if medicine_id is None:
         raise HTTPException(404, "Schedule not found.")
     get_medicine(db, user, medicine_id, write=write)
-    return db.get(MedicationSchedule, schedule_id, with_for_update=write)
+    return db.get(MedicationSchedule, schedule_id, with_for_update=write, populate_existing=write)
 
 
 def save_schedule(db: Session, schedule: MedicationSchedule, changes: dict) -> None:
     if any(key in REQUIRED_SCHEDULE_FIELDS and value is None for key, value in changes.items()):
         raise HTTPException(422, "Schedule time, quantity, unit and start date are required.")
     changed = {key for key, value in changes.items() if getattr(schedule, key) != value}
-    if schedule.id is not None and changed:
-        dose = select(DoseRecord.id).where(DoseRecord.schedule_id == schedule.id)
-        if not changed.intersection({"scheduled_time", "start_date"}):
-            dose = dose.where(DoseRecord.scheduled_at >= datetime.now(UTC))
-        if db.scalar(dose.limit(1)) is not None:
-            raise HTTPException(409, "This edit would conflict with generated doses. Discontinue and create a replacement schedule.")
     for key, value in changes.items():
         setattr(schedule, key, value)
     if schedule.end_date is not None and schedule.end_date < schedule.start_date:
@@ -142,3 +143,8 @@ def save_schedule(db: Session, schedule: MedicationSchedule, changes: dict) -> N
         duplicate = duplicate.where(MedicationSchedule.id != schedule.id)
     if db.scalar(duplicate.limit(1)) is not None:
         raise HTTPException(409, "An active schedule already uses this time during the selected dates.")
+    if schedule.id is not None and changed:
+        now = datetime.now(UTC)
+        schedule.effective_from = now
+        db.flush()
+        reconcile_edited_schedule(db, schedule, changed, now)

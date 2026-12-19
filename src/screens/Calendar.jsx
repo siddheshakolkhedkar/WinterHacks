@@ -25,6 +25,13 @@ function PatientCalendar() {
 
   useEffect(() => {
     if (demo || !patientId) return
+    const refreshHistory = () => setRetry(value => value + 1)
+    window.addEventListener('focus', refreshHistory)
+    return () => window.removeEventListener('focus', refreshHistory)
+  }, [demo, patientId])
+
+  useEffect(() => {
+    if (demo || !patientId) return
     let active = true
     setCalendar(null)
     service.doseCalendar(patientId, year, index + 1).then(result => {

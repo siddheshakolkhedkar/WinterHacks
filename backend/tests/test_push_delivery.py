@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.config import Settings
 from app.models import DoseRecord, MedicationSchedule, Medicine, Notification, PatientProfile, PushSubscription, User
@@ -12,6 +12,7 @@ from app.models.doses import DoseStatus
 from app.models.notifications import NotificationStatus, NotificationType
 from app.services.dose_generator import generate_doses_for_date
 from app.services.notification_dispatcher import dispatch_pending_notifications
+from app.services.schedule_reconciliation import discontinue_schedule
 from app.services.web_push import PushSendResult, generate_vapid_keypair
 
 
@@ -172,3 +173,23 @@ def test_dispatch_suppression_no_subs_prefs_and_concurrency(postgres_sessions) -
     assert sum(sent_counts) == 1
     with postgres_sessions() as db:
         assert db.get(Notification, conc_id).status == NotificationStatus.SENT
+
+
+def test_dispatch_rechecks_claim_after_schedule_discontinuation(postgres_sessions) -> None:
+    t0 = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+    with postgres_sessions() as db:
+        _, _, notice, _ = _seed_user_with_notif(db, dose_status=DoseStatus.PENDING)
+        notice_id = notice.id
+        schedule_id = db.get(DoseRecord, notice.dose_record_id).schedule_id
+
+        def cancel_after_claim(_):
+            with postgres_sessions.begin() as writer:
+                discontinue_schedule(writer, writer.get(MedicationSchedule, schedule_id, with_for_update=True))
+
+        def unexpected_send(*_):
+            raise AssertionError("The cancelled reminder was dispatched.")
+
+        event.listen(db, "after_commit", cancel_after_claim, once=True)
+        result = dispatch_pending_notifications(db, t0, settings=_vapid_settings(), send_fn=unexpected_send)
+        assert result.notifications_suppressed == 1
+        assert db.get(Notification, notice_id).status == NotificationStatus.CANCELLED

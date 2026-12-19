@@ -189,7 +189,7 @@ def test_schedule_crud_and_preserved_dose_snapshot(clients, postgres_sessions):
     with postgres_sessions.begin() as db:
         db.add(DoseRecord(schedule_id=UUID(schedule_id), scheduled_at=datetime.now(UTC) + timedelta(hours=2),
                           dose_quantity="1.25", dose_unit="tablet", medicine_identity_snapshot=snapshot))
-    assert owner.patch(path, headers=csrf(owner), json={"scheduled_time": "09:00"}).status_code == 409
+    assert owner.patch(path, headers=csrf(owner), json={"scheduled_time": "09:00"}).status_code == 200
     assert owner.patch(f"{MEDICINES}/{medicine['id']}", headers=csrf(owner), json={"brand_name": "Replacement"}).status_code == 409
     assert owner.delete(path, headers=csrf(owner)).json()["is_active"] is False
     assert owner.get(SCHEDULES).json() == []
@@ -198,7 +198,8 @@ def test_schedule_crud_and_preserved_dose_snapshot(clients, postgres_sessions):
     assert owner.delete(f"{MEDICINES}/{medicine['id']}", headers=csrf(owner)).json()["archived"]
     assert owner.get(f"{SCHEDULES}/{replacement['id']}").json()["is_active"] is False
     with postgres_sessions() as db:
-        assert db.scalar(select(DoseRecord)).medicine_identity_snapshot == snapshot
+        original = db.scalar(select(DoseRecord).where(DoseRecord.medicine_identity_snapshot == snapshot))
+        assert original.medicine_identity_snapshot == snapshot and original.status == "cancelled"
 
 
 @pytest.mark.parametrize(("format_name", "mime"), [("JPEG", "image/jpeg"), ("PNG", "image/png"), ("WEBP", "image/webp")])

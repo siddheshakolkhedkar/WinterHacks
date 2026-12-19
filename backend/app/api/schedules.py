@@ -7,6 +7,7 @@ from app.api.dependencies import Authenticated, Db, ProtectedWrite
 from app.models import MedicationSchedule, Medicine
 from app.schemas.medicines import ScheduleCreate, SchedulePatch, ScheduleRead
 from app.services.medicine_catalog import active_medicine, catalog_patient, get_medicine, get_schedule, save_schedule
+from app.services.schedule_reconciliation import discontinue_schedule
 
 router = APIRouter(prefix="/schedules", tags=["medication schedules"])
 
@@ -66,7 +67,7 @@ def patch_schedule(id: UUID, body: SchedulePatch, db: Db, actor: ProtectedWrite)
 @router.delete("/{id}")
 def archive_schedule(id: UUID, db: Db, actor: ProtectedWrite) -> ScheduleRead:
     schedule = get_schedule(db, actor.user, id, write=True)
-    schedule.is_active = False
+    discontinue_schedule(db, schedule)
     db.flush()
     result = ScheduleRead.model_validate(schedule)
     db.commit()

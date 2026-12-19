@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,7 +53,8 @@ class DoseRecord(UUIDPrimaryKey, Timestamps, Base):
     escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        UniqueConstraint("schedule_id", "scheduled_at"),
+        Index("uq_dose_records_live_schedule_slot", "schedule_id", "scheduled_at", unique=True,
+              postgresql_where=text("status <> 'cancelled'")),
         CheckConstraint("dose_quantity > 0", name="positive_dose_quantity"),
         CheckConstraint("jsonb_typeof(medicine_identity_snapshot) = 'object'", name="identity_snapshot_object"),
         Index("ix_dose_records_pending_scheduled", "scheduled_at", postgresql_where=text("status = 'pending'")),

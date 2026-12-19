@@ -4,7 +4,7 @@ import re
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import CheckConstraint, DateTime, Enum, Numeric, UniqueConstraint, Uuid
+from sqlalchemy import CheckConstraint, DateTime, Enum, Numeric, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import configure_mappers
@@ -46,9 +46,9 @@ def test_dose_snapshots_and_database_guards() -> None:
     assert isinstance(doses.c.medicine_identity_snapshot.type, JSONB)
     assert not doses.c.medicine_identity_snapshot.nullable
     assert isinstance(doses.c.dose_quantity.type, Numeric) and doses.c.dose_quantity.type.asdecimal
-    assert ("schedule_id", "scheduled_at") in {
-        tuple(constraint.columns.keys()) for constraint in doses.constraints if isinstance(constraint, UniqueConstraint)
-    }
+    live_slot = next(index for index in doses.indexes if index.name == "uq_dose_records_live_schedule_slot")
+    assert tuple(live_slot.columns.keys()) == ("schedule_id", "scheduled_at")
+    assert live_slot.unique and str(live_slot.dialect_options["postgresql"]["where"]) == "status <> 'cancelled'"
     for name, index_name, condition in (
         ("caregiver_links", "uq_caregiver_links_active_patient", "status = 'active'"),
         ("cold_wave_events", "uq_cold_wave_events_active_patient", "is_active"),

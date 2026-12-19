@@ -93,6 +93,7 @@ class MedicationSchedule(UUIDPrimaryKey, Timestamps, Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     meal_instruction: Mapped[str | None] = mapped_column(String(120))
     instructions: Mapped[str | None] = mapped_column(Text)
+    effective_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
     __table_args__ = (

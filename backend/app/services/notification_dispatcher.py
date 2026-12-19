@@ -7,11 +7,11 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.models import DoseRecord, Notification, PushSubscription
+from app.models import DoseRecord, MedicationSchedule, Medicine, Notification, PushSubscription
 from app.models.doses import DoseStatus
 from app.models.notifications import NotificationStatus
 from app.services.web_push import PushSendResult, build_push_payload, is_vapid_configured, send_web_push
@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 _CLAIM_LEASE = timedelta(minutes=2)
 _DEFAULT_MAX_RETRIES = 5
+_OBSOLETE_DOSE_STATUSES = (DoseStatus.TAKEN, DoseStatus.SKIPPED, DoseStatus.CANCELLED)
 
 
 @dataclass(slots=True)
@@ -82,10 +83,13 @@ def dispatch_pending_notifications(
         return summary
 
     dose_ids = {n.dose_record_id for n in notifications if n.dose_record_id is not None}
-    dose_statuses: dict[UUID, DoseStatus] = {}
+    obsolete_doses = set()
     if dose_ids:
-        for did, dstatus in db.execute(select(DoseRecord.id, DoseRecord.status).where(DoseRecord.id.in_(dose_ids))):
-            dose_statuses[did] = dstatus
+        obsolete_doses = set(db.scalars(select(DoseRecord.id)
+            .join(MedicationSchedule, MedicationSchedule.id == DoseRecord.schedule_id)
+            .join(Medicine, Medicine.id == MedicationSchedule.medicine_id)
+            .where(DoseRecord.id.in_(dose_ids), or_(DoseRecord.status.in_(_OBSOLETE_DOSE_STATUSES),
+                MedicationSchedule.is_active.is_(False), Medicine.is_active.is_(False)))))
 
     recipient_ids = {n.recipient_id for n in notifications}
     subs = db.scalars(
@@ -103,12 +107,10 @@ def dispatch_pending_notifications(
     for notif in notifications:
         summary.notifications_checked += 1
 
-        if notif.dose_record_id is not None:
-            dose_status = dose_statuses.get(notif.dose_record_id)
-            if dose_status in {DoseStatus.TAKEN, DoseStatus.SKIPPED, DoseStatus.CANCELLED}:
-                notif.status = NotificationStatus.CANCELLED
-                summary.notifications_suppressed += 1
-                continue
+        if notif.dose_record_id in obsolete_doses:
+            notif.status = NotificationStatus.CANCELLED
+            summary.notifications_suppressed += 1
+            continue
 
         patient_id_raw = notif.context.get("patient_id")
         if callable(notifications_enabled) and patient_id_raw:
@@ -138,6 +140,19 @@ def dispatch_pending_notifications(
     # Phase 2: Perform external Web Push HTTP requests with NO database locks held.
     delivery_results: list[tuple[UUID, list[tuple[UUID, PushSendResult]]]] = []
     for notif_id, sub_pairs, payload in claimed:
+        # Recheck the lease after claiming. A schedule edit may have cancelled this notification.
+        deliverable = db.scalar(select(Notification.id).outerjoin(DoseRecord, DoseRecord.id == Notification.dose_record_id)
+            .outerjoin(MedicationSchedule, MedicationSchedule.id == DoseRecord.schedule_id)
+            .outerjoin(Medicine, Medicine.id == MedicationSchedule.medicine_id)
+            .where(Notification.id == notif_id, Notification.status == NotificationStatus.PENDING,
+                   Notification.scheduled_at == current_utc + _CLAIM_LEASE,
+                   or_(DoseRecord.id.is_(None), DoseRecord.status.not_in(_OBSOLETE_DOSE_STATUSES)
+                       & MedicationSchedule.is_active.is_(True) & Medicine.is_active.is_(True))))
+        if commit_phases:
+            db.commit()
+        if deliverable is None:
+            summary.notifications_suppressed += 1
+            continue
         per_device: list[tuple[UUID, PushSendResult]] = []
         for sub_id, sub in sub_pairs:
             result = active_send_fn(sub, payload, resolved_settings)
@@ -146,8 +161,8 @@ def dispatch_pending_notifications(
 
     # Phase 3: Persist delivery outcomes in a short transaction.
     for notif_id, per_device in delivery_results:
-        notif = db.get(Notification, notif_id)
-        if notif is None or notif.status != NotificationStatus.PENDING:
+        notif = db.get(Notification, notif_id, with_for_update=True, populate_existing=True)
+        if notif is None or notif.status != NotificationStatus.PENDING or notif.scheduled_at != current_utc + _CLAIM_LEASE:
             continue
 
         any_sent = False

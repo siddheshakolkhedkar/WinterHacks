@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from unittest.mock import Mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,7 @@ API = "/api/v1"
 ENDPOINT = f"{API}/internal/reminders/run"
 TEST_SCHEDULER_SECRET = "test-only-scheduler-secret-value-at-least-32-bytes"
 KOLKATA = ZoneInfo("Asia/Kolkata")
+RUN_AT = datetime(2026, 12, 19, 2, 30, tzinfo=UTC)
 
 
 def _settings_with_secret(secret: str | None, *, with_vapid: bool = False) -> Settings:
@@ -161,7 +163,8 @@ def test_internal_scheduler_end_to_end_idempotency_cold_wave_stock_and_partial_p
     assert browser_client.post(ENDPOINT, headers=csrf_header).status_code == 403
 
     # Seed fictional patient, caregiver, Cold Wave event, low-stock medicine, due schedule, and push subscription
-    now_utc = datetime.now(UTC)
+    now_utc = RUN_AT
+    monkeypatch.setattr(internal_api, "datetime", Mock(now=lambda tz: now_utc.astimezone(tz)))
     now_ist = now_utc.astimezone(KOLKATA)
     due_time = (now_ist - timedelta(minutes=20)).time().replace(microsecond=0)
     due_date = (now_ist - timedelta(minutes=20)).date()
@@ -277,7 +280,7 @@ def test_internal_scheduler_end_to_end_idempotency_cold_wave_stock_and_partial_p
                 type=NotificationType.MEDICATION_REMINDER,
                 title="Medicine reminder",
                 message="Open app",
-                scheduled_at=datetime.now(UTC) - timedelta(seconds=5),
+                scheduled_at=now_utc - timedelta(seconds=5),
                 deduplication_key=f"partial-{uuid4().hex}",
                 context={"patient_id": str(patient_id), "preferred_language": "en"},
             )
@@ -298,7 +301,8 @@ def test_concurrent_internal_scheduler_invocations(clients, postgres_sessions, m
     settings = _settings_with_secret(TEST_SCHEDULER_SECRET, with_vapid=True)
     app.dependency_overrides[get_settings] = lambda: settings
 
-    now_utc = datetime.now(UTC)
+    now_utc = RUN_AT
+    monkeypatch.setattr(internal_api, "datetime", Mock(now=lambda tz: now_utc.astimezone(tz)))
     now_ist = now_utc.astimezone(KOLKATA)
     due_time = now_ist.time().replace(microsecond=0)
     due_date = now_ist.date()

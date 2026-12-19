@@ -147,8 +147,8 @@ def _process_single_dose(
         .join(MedicationSchedule, DoseRecord.schedule_id == MedicationSchedule.id)
         .join(Medicine, MedicationSchedule.medicine_id == Medicine.id)
         .join(PatientProfile, Medicine.patient_id == PatientProfile.id)
-        .where(DoseRecord.id == dose_id)
-        .with_for_update(of=DoseRecord, skip_locked=True)
+        .where(DoseRecord.id == dose_id, MedicationSchedule.is_active.is_(True), Medicine.is_active.is_(True))
+        .with_for_update(of=DoseRecord, skip_locked=True, key_share=True)
     ).first()
     if row is None:
         return
@@ -314,6 +314,8 @@ def run_reminder_cycle(
         .join(PatientProfile, Medicine.patient_id == PatientProfile.id)
         .where(
             PatientProfile.status != PatientStatus.ARCHIVED,
+            MedicationSchedule.is_active.is_(True),
+            Medicine.is_active.is_(True),
             DoseRecord.scheduled_at <= current_utc,
             or_(
                 DoseRecord.status == DoseStatus.PENDING,
