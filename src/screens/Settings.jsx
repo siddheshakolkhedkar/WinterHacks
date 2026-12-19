@@ -3,6 +3,7 @@ import { Bell, Download, Languages, LogOut, Snowflake, Users } from 'lucide-reac
 import { useNavigate } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, useAction } from '../components/ui.jsx'
 import { ReminderPolicyDetails } from '../components/ColdCard.jsx'
+import PatientCredentialForm from '../components/PatientCredentialForm.jsx'
 import { policy } from '../domain/medication.js'
 import { coldWaveMode } from '../domain/reminders.js'
 import { languages } from '../i18n/index.js'
@@ -24,6 +25,14 @@ export default function Settings() {
   const change = next => run('mutate', 'preferences', next)
   const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone
   return <div className="stack">
+    {!demo && role === 'patient' && data.session.needs_credentials && <GlassCard className="stack">
+      <h2>{t('Set up login credentials')}</h2>
+      <p>{t('Create credentials to log in again after signing out.')}</p>
+      <PatientCredentialForm pending={pending} action="Save login credentials" onSubmit={fields => act(async () => {
+        if (fields.password !== fields.password_confirmation) throw new Error('Passwords do not match.')
+        await run('setupCredentials', fields)
+      })} />
+    </GlassCard>}
     <GlassCard><h2><Languages size={20} />{t('My language')}</h2>
       <div className="segments language-segments">{Object.entries(languages).map(([key, name]) =>
         <button type="button" key={key} lang={key} disabled={pending} aria-pressed={locale === key} onClick={() => act(() => change({ language: key }))}>{name}</button>)}</div>

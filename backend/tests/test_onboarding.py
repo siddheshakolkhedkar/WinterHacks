@@ -5,14 +5,21 @@ from threading import Barrier
 from uuid import UUID
 
 import pytest
+from fastapi import Response
 from sqlalchemy import func, select
 
-from app.models import AuthSession, CaregiverLink, PatientInvitation, PatientProfile, User
+from app.config import get_settings
+from app.core.security import issue_session
+from app.main import app
+from app.models import AuthSession, CaregiverLink, DoseRecord, PatientInvitation, PatientProfile, User
+from app.models.accounts import PatientStatus, UserRole
 
 API = "/api/v1"
 SESSION_COOKIE = "__Host-medicine_session"
 CSRF_COOKIE = "__Host-medicine_csrf"
 PASSWORD = "test-only strong password"
+INVITED_EMAIL = "invited@example.test"
+NEW_CREDENTIALS = {"email": INVITED_EMAIL, "password": PASSWORD, "password_confirmation": PASSWORD}
 PROFILE = {"name": "Patient Example", "city": "Pune", "language": "mr"}
 
 
@@ -46,8 +53,8 @@ def lookup(client, credential):
     return client.post(API + "/invitations/lookup", json={"token": credential})
 
 
-def accept(client, credential, headers=None):
-    return client.post(API + "/invitations/accept", json={"token": credential}, headers=headers)
+def accept(client, credential, headers=None, **credentials):
+    return client.post(API + "/invitations/accept", json={"token": credential, **NEW_CREDENTIALS, **credentials}, headers=headers)
 
 
 def test_registration_and_secret_free_workspace(clients, postgres_sessions):
@@ -153,7 +160,7 @@ def test_accept_once_and_unlink(clients, postgres_sessions, method):
     assert caregiver.get(API + "/workspace").json()["patient"]["linkId"] == linked["linkId"]
     with postgres_sessions() as db:
         user = db.get(User, UUID(response.json()["session"]["id"]))
-        assert user.email is None and user.password_hash is None
+        assert user.email == INVITED_EMAIL and user.password_hash.startswith("$argon2id$")
     path = f"{API}/caregiver/links/{linked['linkId']}"
     assert outsider.delete(path, headers=csrf(outsider)).status_code == 404
     unlinker = caregiver if method == "token" else patient
@@ -162,6 +169,94 @@ def test_accept_once_and_unlink(clients, postgres_sessions, method):
     assert caregiver.get(API + "/caregiver/patients").json() == {"patients": []}
     own = patient.get(API + "/workspace").json()["patient"]
     assert own["id"] == pending["id"] and own["unlinked"] and not own["linked"]
+
+
+def test_invited_patient_can_log_back_into_the_preconfigured_profile(clients, postgres_sessions):
+    caregiver, patient = clients(), clients()
+    register(caregiver)
+    profile = setup_patient(caregiver)
+    medicine = caregiver.post(f"{API}/medicines", headers=csrf(caregiver), json={
+        "patient_id": profile["id"], "brand_name": "Fixture", "ingredients": [{"strength": "20 mg"}],
+    }).json()
+    schedule = caregiver.post(f"{API}/schedules", headers=csrf(caregiver), json={
+        "medicine_id": medicine["id"], "scheduled_time": "08:00", "dose_quantity": "1",
+        "dose_unit": "tablet", "start_date": "2026-12-01",
+    }).json()
+    with postgres_sessions.begin() as db:
+        dose = DoseRecord(schedule_id=UUID(schedule["id"]), scheduled_at=datetime(2026, 12, 15, 2, 30, tzinfo=UTC),
+                          dose_quantity=1, dose_unit="tablet", medicine_identity_snapshot={"brand_name": "Historical fixture"})
+        db.add(dose)
+        db.flush()
+        dose_id = str(dose.id)
+    accepted = accept(patient, invite(caregiver, profile)["token"], email="  INVITED@Example.test  ")
+    assert accepted.status_code == 200 and not accepted.json()["session"]["needs_credentials"]
+    assert PASSWORD not in accepted.text and INVITED_EMAIL not in accepted.text
+    assert patient.post(f"{API}/sessions/sign-out", headers=csrf(patient)).status_code == 200
+    login = {"mode": "login", "role": "patient", "email": INVITED_EMAIL, "password": PASSWORD}
+    assert patient.post(f"{API}/sessions", json={**login, "role": "caregiver"}).status_code == 401
+    assert patient.post(f"{API}/sessions", json={**login, "password": "wrong password"}).status_code == 401
+    restored = patient.post(f"{API}/sessions", json=login).json()
+    assert restored["session"] == accepted.json()["session"]
+    assert restored["patient"] == accepted.json()["patient"] and restored["patient"]["id"] == profile["id"]
+    assert restored["medicines"][0]["id"] == medicine["id"]
+    assert restored["medicines"][0]["daily_schedules"][0]["id"] == schedule["id"]
+    history = patient.get(f"{API}/doses/history", params={"start_date": "2026-12-15", "end_date": "2026-12-15"}).json()
+    assert history["doses"][0]["id"] == dose_id
+    assert history["doses"][0]["medicine_identity_snapshot"]["brand_name"] == "Historical fixture"
+
+
+def test_failed_invitation_credentials_do_not_consume_or_link_the_profile(clients, postgres_sessions):
+    caregiver, patient = clients(), clients()
+    register(caregiver)
+    profile = setup_patient(caregiver)
+    token = invite(caregiver, profile)["token"]
+    assert patient.post(f"{API}/invitations/accept", json={"token": token}).status_code == 422
+    assert accept(patient, token, email="not-an-email").status_code == 422
+    assert accept(patient, token, password="short", password_confirmation="short").status_code == 422
+    assert accept(patient, token, password_confirmation="different password").status_code == 422
+    assert accept(patient, token, email=" CAREGIVER@EXAMPLE.TEST ").status_code == 409
+    assert accept(caregiver, token, headers=csrf(caregiver)).status_code == 409
+    assert accept(patient, token, headers={"Origin": "https://untrusted.example"}).status_code == 403
+    assert lookup(patient, token).json()["status"] == "valid"
+    with postgres_sessions() as db:
+        assert db.get(PatientProfile, UUID(profile["id"])).user_id is None
+        assert db.scalar(select(func.count()).select_from(CaregiverLink)) == 0
+    assert accept(patient, token).status_code == 200
+
+
+def test_only_authenticated_credential_less_patients_can_set_credentials(clients, postgres_sessions):
+    caregiver, legacy, stale = clients(), clients(), clients()
+    register(caregiver)
+    endpoint = f"{API}/auth/credentials"
+    assert stale.post(endpoint, json=NEW_CREDENTIALS).status_code == 401
+    assert caregiver.post(endpoint, headers=csrf(caregiver), json=NEW_CREDENTIALS).status_code == 403
+    with postgres_sessions.begin() as db:
+        user = User(full_name="Legacy patient", role=UserRole.PATIENT)
+        db.add(user)
+        db.flush()
+        profile = PatientProfile(user_id=user.id, created_by=user.id, full_name=user.full_name, status=PatientStatus.ACTIVE)
+        db.add(profile)
+        db.flush()
+        profile_id = str(profile.id)
+        settings = app.dependency_overrides[get_settings]()
+        for client in (legacy, stale):
+            response = Response()
+            issue_session(db, response, settings, user)
+            for cookie in response.headers.getlist("set-cookie"):
+                name, value = cookie.split(";", 1)[0].split("=", 1)
+                client.cookies.set(name, value, domain="testserver.local", path="/")
+    assert legacy.get(f"{API}/auth/me").json()["needs_credentials"]
+    assert legacy.post(endpoint, json=NEW_CREDENTIALS).status_code == 403
+    assert legacy.post(endpoint, headers={**csrf(legacy), "Origin": "https://untrusted.example"}, json=NEW_CREDENTIALS).status_code == 403
+    assert legacy.post(endpoint, headers=csrf(legacy), json={**NEW_CREDENTIALS, "email": "caregiver@example.test"}).status_code == 409
+    updated = legacy.post(endpoint, headers=csrf(legacy), json=NEW_CREDENTIALS)
+    assert updated.status_code == 200 and updated.json()["patient"]["id"] == profile_id
+    assert not updated.json()["session"]["needs_credentials"]
+    assert stale.get(f"{API}/auth/me").status_code == 401
+    assert legacy.post(endpoint, headers=csrf(legacy), json=NEW_CREDENTIALS).status_code == 409
+    assert legacy.post(f"{API}/sessions/sign-out", headers=csrf(legacy)).status_code == 200
+    signed_in = legacy.post(f"{API}/sessions", json={"mode": "login", "role": "patient", "email": INVITED_EMAIL, "password": PASSWORD})
+    assert signed_in.status_code == 200 and signed_in.json()["patient"]["id"] == profile_id
 
 
 def test_expiry_revocation_regeneration_and_independent_account(clients, postgres_sessions):

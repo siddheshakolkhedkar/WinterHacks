@@ -35,6 +35,10 @@ export default function Home() {
         <Bell size={15} />{t(preferences.notifications ? 'Reminders enabled' : 'Enable reminders')}</Button>
     </div>
     <Notice>{t(error || pushError || dosesError)}</Notice>
+    {data.session.needs_credentials && <GlassCard className="stack">
+      <p>{t('Create credentials to log in again after signing out.')}</p>
+      <div><Button variant="soft" to="/settings">{t('Set up login credentials')}</Button></div>
+    </GlassCard>}
     <ColdCard />
     {!demo && dosesLoading && !activeDoses.length && <GlassCard><p>{t('Loading doses...')}</p></GlassCard>}
     {due && <GlassCard className="due-card">

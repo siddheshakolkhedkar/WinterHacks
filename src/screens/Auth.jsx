@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { ArrowRight, Heart, Users } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, GlassCard, Notice, useAction } from '../components/ui.jsx'
+import PatientCredentialForm from '../components/PatientCredentialForm.jsx'
 import { Brand } from '../landing/Landing.jsx'
 import { Shell } from '../layouts/Shell.jsx'
 import { service } from '../services/api.js'
@@ -70,22 +71,23 @@ const invitationMessages = {
 
 export function Invitation() {
   const { token } = useParams()
-  const { run, demo, data, error: workspaceError, load } = useApp()
+  const { run, demo, data, error: workspaceError, load, t } = useApp()
   const navigate = useNavigate()
   const [lookup, setLookup] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const { act, pending, error } = useAction()
   const invite = lookup?.token === token && lookup.attempt === attempt ? lookup.result : null
-  const signedIn = !demo && Boolean(data?.session)
+  const signedIn = Boolean(data?.session)
   useEffect(() => {
     let active = true
     const save = result => { if (active) setLookup({ token, attempt, result }) }
     service.invitation(token).then(save).catch(failure => save({ status: 'error', message: failure.message }))
     return () => { active = false }
   }, [token, attempt])
-  async function join() {
+  async function join(fields) {
     try {
-      await run('accept', token)
+      if (fields.password !== fields.password_confirmation) throw new Error('Passwords do not match.')
+      await run('accept', token, fields)
       navigate('/patient', { replace: true })
     } catch (failure) {
       if (Object.hasOwn(invitationMessages, failure.invitationStatus)) {
@@ -98,7 +100,7 @@ export function Invitation() {
   }
   return <Shell plain title="Caregiver invitation" back="/auth/patient">
     {!invite ? <GlassCard><p role="status">Checking invitation…</p></GlassCard> : invite.status !== 'valid' ?
-      <GlassCard className="notice stack"><h2>{invitationMessages[invite.status] || invite.message || 'The invitation could not be loaded.'}</h2>
+      <GlassCard className="notice stack"><h2>{t(invitationMessages[invite.status] || invite.message || 'The invitation could not be loaded.')}</h2>
         {invite.status === 'error' && <Button variant="soft" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}</GlassCard> :
       <GlassCard className="stack"><h2>Join {invite.caregiver}</h2>
         <p>Your caregiver will be able to manage your medicine schedule and view your dose history and alerts. You can unlink in Settings.</p>
@@ -107,10 +109,13 @@ export function Invitation() {
           <><Notice>{workspaceError}</Notice><Button variant="soft" onClick={load}>Retry session check</Button></> :
           <p role="status">Checking your session…</p>)}
         {signedIn && <p>Sign out to join with a new patient account. Your existing profile will stay with your current account.</p>}
-        <Notice>{error}</Notice>
+        <Notice>{t(error)}</Notice>
         {signedIn ?
           <Button variant="soft" disabled={pending} onClick={() => act(() => run('signOut'))}>{pending ? 'Signing out…' : 'Sign out to continue'}</Button> :
-          <Button disabled={pending || (!demo && !data)} onClick={() => act(join)}>{pending ? 'Joining…' : 'Accept and join'} <ArrowRight size={17} /></Button>}
+          data && <>
+            <p>{t('Create credentials to log in again after signing out.')}</p>
+            <PatientCredentialForm key={token} pending={pending} onSubmit={fields => act(() => join(fields))} action="Accept and join" />
+          </>}
       </GlassCard>}
   </Shell>
 }

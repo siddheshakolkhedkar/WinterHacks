@@ -2,20 +2,20 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.api.dependencies import (
     AppSettings, Authenticated, Caregiver, CaregiverPatientWrite, CaregiverWrite, Db, OptionalActor,
     ProtectedWrite,
 )
 from app.core.security import clear_session, issue_session, jwt_key, require_csrf, require_json, require_trusted_origin, revoke_session
-from app.models import CaregiverLink, PatientInvitation, PatientProfile
+from app.models import AuthSession, CaregiverLink, PatientInvitation, PatientProfile, User
 from app.models.accounts import LinkStatus, PatientStatus, UserRole
 from app.schemas.onboarding import (
-    Credentials, Identity, InvitationCreated, InvitationCredential, InvitationLookup,
+    Credentials, CredentialSetup, Identity, InvitationAcceptance, InvitationCreated, InvitationCredential, InvitationLookup,
     PatientCreate, PatientList, PatientPatch, Workspace,
 )
-from app.services.accounts import login, register
+from app.services.accounts import login, register, set_initial_credentials
 from app.services.invitations import create_invitation, lookup_invitation, redeem_invitation
 from app.services.patient_access import require_patient_access
 from app.services.rate_limits import enforce_limits
@@ -57,6 +57,34 @@ def sign_out(request: Request, response: Response, db: Db, settings: AppSettings
 @router.get("/auth/me")
 def me(actor: Authenticated) -> Identity:
     return identity(actor.user)
+
+
+@router.post("/auth/credentials")
+def setup_credentials(
+    body: CredentialSetup, request: Request, response: Response, db: Db, settings: AppSettings, actor: ProtectedWrite,
+) -> Workspace:
+    require_json(request)
+    if actor.user.role != UserRole.PATIENT:
+        raise HTTPException(403, "Patient access required.")
+    enforce_limits(db, settings, request, "credential-setup", client_limit=10, window_seconds=300)
+    user_id = actor.user.id
+    patient_id = db.scalar(select(PatientProfile.id).where(
+        PatientProfile.user_id == user_id, PatientProfile.status == PatientStatus.ACTIVE,
+    ).with_for_update())
+    if patient_id is None:
+        raise HTTPException(404, "Patient profile not found.")
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    if db.scalar(select(AuthSession.id).where(
+        AuthSession.id == actor.session_id, AuthSession.user_id == user_id,
+        AuthSession.expires_at > datetime.now(UTC),
+    ).with_for_update()) is None:
+        raise HTTPException(401, "Sign in required.")
+    set_initial_credentials(db, user, body)
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    issue_session(db, response, settings, user)
+    result = workspace(db, user, patient_id)
+    db.commit()
+    return result
 
 
 @router.get("/workspace")
@@ -116,7 +144,7 @@ def lookup(body: InvitationCredential, request: Request, db: Db, settings: AppSe
 
 @router.post("/invitations/accept")
 def accept(
-    body: InvitationCredential, request: Request, response: Response, db: Db,
+    body: InvitationAcceptance, request: Request, response: Response, db: Db,
     settings: AppSettings, actor: OptionalActor,
 ) -> Workspace:
     require_trusted_origin(request, settings)
@@ -124,7 +152,7 @@ def accept(
     if actor is not None:
         require_csrf(request, settings, actor)
     enforce_limits(db, settings, request, "invitation", client_limit=20, window_seconds=300, global_limit=600)
-    user = redeem_invitation(db, settings, body.token, actor)
+    user = redeem_invitation(db, settings, body, actor)
     issue_session(db, response, settings, user)
     result = workspace(db, user)
     db.commit()

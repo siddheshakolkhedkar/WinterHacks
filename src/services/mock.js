@@ -40,16 +40,17 @@ export const mockService = {
     return touch()
   },
   async authenticate({ role, mode, name, email }) {
-    let account = accounts.find(item => item.email === email.toLowerCase() && item.role === role)
+    const normalized = email.trim().toLowerCase()
+    let account = accounts.find(item => item.email === normalized)
     if (mode === 'register') {
       if (account) throw new Error('A demo account already uses this email in this tab.')
       const data = empty()
-      account = { email: email.toLowerCase(), role, name, data }
+      account = { email: normalized, role, name, data }
       if (role === 'patient') data.patient = { name, city: '', language: 'en', linked: false }
       else data.caregiver = { name }
       accounts.push(account)
     }
-    if (!account) throw new Error('Create a demo account in this tab first, or open the sample dashboard.')
+    if (!account || account.role !== role) throw new Error('Create a demo account in this tab first, or open the sample dashboard.')
     workspace = account.data
     workspace.session = { role, name: account.name }
     return touch()
@@ -72,16 +73,26 @@ export const mockService = {
     if (invite.expires <= Date.now()) return { status: 'expired' }
     return { ...invite, status: 'valid' }
   },
-  async accept(token) {
+  async accept(token, fields) {
+    if (workspace.session) throw new Error('Sign out before joining as a new patient.')
+    const email = fields?.email?.trim().toLowerCase()
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Invalid email address.')
+    if (!fields.password || fields.password.length < 12 || fields.password.length > 128) {
+      throw new Error('Use a password of at least 12 characters.')
+    }
+    if (fields.password !== fields.password_confirmation) throw new Error('Passwords do not match.')
     const invite = await this.invitation(token)
     if (invite.status !== 'valid') throw new Error('This demo invitation is no longer available.')
-    workspace = [workspace, ...accounts.map(account => account.data)].find(data => data.invitations.some(item => item.token === invite.token))
-    const stored = workspace.invitations.find(item => item.token === invite.token)
+    const invitedWorkspace = [workspace, ...accounts.map(account => account.data)].find(data => data.invitations.some(item => item.token === invite.token))
+    const stored = invitedWorkspace.invitations.find(item => item.token === invite.token)
     if (stored.used || stored.expires <= Date.now()) throw new Error('This demo invitation is no longer available.')
+    if (accounts.some(account => account.email === email)) throw new Error('An account already exists for this email.')
+    workspace = invitedWorkspace
     stored.used = true
     workspace.patient.linked = true
     workspace.patient.unlinked = false
     workspace.session = { role: 'patient', name: workspace.patient.name }
+    accounts.push({ email, role: 'patient', name: workspace.patient.name, data: workspace })
     workspace.preferences.language = workspace.patient.language
     return touch()
   },

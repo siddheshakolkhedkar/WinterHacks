@@ -60,10 +60,16 @@ test('preserves one-time invitation data, leading zeroes and backend invitation 
   })
   assert.deepEqual(await service.createInvitation('patient'), created)
   assert.deepEqual(await service.invitation('000123'), { status: 'invalid' })
-  await assert.rejects(service.accept('000123'), { status: 409, invitationStatus: 'used' })
+  const credentials = { email: 'invited@example.test', password: 'test password', password_confirmation: 'test password' }
+  await assert.rejects(service.accept('000123', credentials), { status: 409, invitationStatus: 'used' })
+  await assert.rejects(service.setupCredentials(credentials), { status: 409 })
   assert.deepEqual(JSON.parse(calls[1].body), { token: '000123' })
   assert.equal(calls[1].headers['X-CSRF-Token'], undefined)
   assert.equal(calls[2].headers['X-CSRF-Token'], 'test')
+  assert.deepEqual(JSON.parse(calls[2].body), { token: '000123', ...credentials })
+  assert.equal(calls[3].path, '/api/v1/auth/credentials')
+  assert.deepEqual(JSON.parse(calls[3].body), credentials)
+  assert.equal(calls[3].headers['X-CSRF-Token'], 'test')
 })
 
 test('surfaces authentication and network errors in API mode', async () => {

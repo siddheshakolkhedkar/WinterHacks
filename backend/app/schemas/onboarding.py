@@ -17,12 +17,9 @@ class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Credentials(RequestBody):
-    role: UserRole
-    mode: Literal["register", "login"]
+class EmailPassword(RequestBody):
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
     password: SecretStr = Field(min_length=1, max_length=128)
-    name: Name | None = None
 
     @field_validator("email")
     @classmethod
@@ -38,6 +35,16 @@ class Credentials(RequestBody):
         ):
             raise ValueError("Invalid email address.")
         return value.lower()
+
+
+class Credentials(EmailPassword):
+    role: UserRole
+    mode: Literal["register", "login"]
+    name: Name | None = None
+
+
+class CredentialSetup(EmailPassword):
+    password_confirmation: SecretStr = Field(min_length=1, max_length=128)
 
 
 class PatientCreate(RequestBody):
@@ -56,10 +63,15 @@ class InvitationCredential(RequestBody):
     token: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]
 
 
+class InvitationAcceptance(InvitationCredential, CredentialSetup):
+    pass
+
+
 class Identity(BaseModel):
     id: UUID
     name: str
     role: UserRole
+    needs_credentials: bool = False
 
 
 class CaregiverSummary(BaseModel):

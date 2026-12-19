@@ -11,7 +11,8 @@ from app.config import Settings
 from app.core.security import Actor, keyed_digest
 from app.models import CaregiverLink, PatientInvitation, PatientProfile, User
 from app.models.accounts import LinkStatus, PatientStatus, UserRole
-from app.schemas.onboarding import InvitationLookup, InvitationSecret
+from app.schemas.onboarding import InvitationAcceptance, InvitationLookup, InvitationSecret
+from app.services.accounts import set_initial_credentials
 from app.services.workspaces import invitation_status, invitation_summary
 
 
@@ -67,8 +68,8 @@ def lookup_invitation(db: Session, settings: Settings, token: str) -> Invitation
     return InvitationLookup(status="valid", caregiver=db.get(User, invite.caregiver_id).full_name)
 
 
-def redeem_invitation(db: Session, settings: Settings, token: str, actor: Actor | None) -> User:
-    invite = find_invitation(db, settings, token)
+def redeem_invitation(db: Session, settings: Settings, body: InvitationAcceptance, actor: Actor | None) -> User:
+    invite = find_invitation(db, settings, body.token)
     if invite is None:
         raise HTTPException(404, {"status": "invalid"})
 
@@ -89,7 +90,8 @@ def redeem_invitation(db: Session, settings: Settings, token: str, actor: Actor 
     if user is None:
         user = User(full_name=patient.full_name, role=UserRole.PATIENT)
         db.add(user)
-        db.flush()
+    set_initial_credentials(db, user, body)
+    if patient.user_id is None:
         patient.user_id = user.id
     patient.status = PatientStatus.ACTIVE
     invite.used_at = now

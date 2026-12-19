@@ -19,7 +19,8 @@ from app.services.stock_monitor import evaluate_patient_stock
 
 
 def identity(user: User) -> Identity:
-    return Identity(id=user.id, name=user.full_name, role=user.role)
+    return Identity(id=user.id, name=user.full_name, role=user.role,
+                    needs_credentials=user.role == UserRole.PATIENT and user.email is None and user.password_hash is None)
 
 
 def invitation_status(invite: PatientInvitation | None, now: datetime) -> InviteStatus:
