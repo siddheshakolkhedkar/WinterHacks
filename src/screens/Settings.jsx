@@ -35,7 +35,6 @@ export default function Settings() {
           setUnlinkId(data.patient.linkId); setConfirm('unlink')
         }}>{t('Unlink')}</Button>}
         {role === 'caregiver' && <Button variant="soft" to="/patient-setup">{t('Manage patient')}</Button>}
-        {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/medicines">{t('Medicines')}</Button>}
         {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Enter pairing code')}</Button>}
       </div>
     </GlassCard>

@@ -3,6 +3,7 @@ from io import BytesIO
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from botocore.exceptions import ClientError
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.main import app
-from app.models import DoseRecord, MedicineImage, Prescription
+from app.models import DoseRecord, Medicine, MedicineImage, Prescription
 from app.services import medicine_serialization
 from app.services.reference_storage import (
     MAX_UPLOAD_BYTES, ReferenceStorage, get_reference_storage, read_reference_image,
@@ -49,7 +50,7 @@ def s3(clients, monkeypatch):
 
 
 def create(client, **data):
-    response = client.post(MEDICINES, headers=csrf(client), json={"brand_name": "Incomplete label", **data})
+    response = client.post(MEDICINES, headers=csrf(client), json={"brand_name": "Incomplete label", "ingredients": [{"strength": "10"}], **data})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -71,7 +72,7 @@ def test_medicine_identity_stock_and_archive(clients):
     owner = clients()
     register(owner, "patient", "owner@example.test")
     incomplete = create(owner)
-    assert incomplete["identity_status"] == "unconfirmed" and incomplete["ingredients"] == []
+    assert incomplete["identity_status"] == "unconfirmed" and incomplete["ingredients"][0]["strength"] == "10"
     path = f"{MEDICINES}/{incomplete['id']}"
     assert owner.patch(path, headers=csrf(owner), json={"confirm_identity": True}).status_code == 422
     assert owner.patch(path, headers=csrf(owner), json={**IDENTITY, "confirm_identity": True}).json()["identity_status"] == "confirmed"
@@ -88,6 +89,39 @@ def test_medicine_identity_stock_and_archive(clients):
     assert owner.delete(path, headers=csrf(owner)).json()["archived"]
     assert owner.get(MEDICINES, params={"include_archived": False}).json() == []
     assert owner.get(path).json()["is_active"] is False
+
+
+def test_manual_minimum_is_editable_and_unknown_stock_survives_confirmation(clients, postgres_sessions):
+    owner = clients()
+    patient_id = register(owner, "patient", "manual-minimum@example.test").json()["patient"]["id"]
+    headers = csrf(owner)
+    assert owner.post(MEDICINES, headers=headers, json={"brand_name": "No strength"}).status_code == 422
+    ingredients = [{"strength": "12 mg"}]
+    assert owner.post(MEDICINES, headers=headers, json={"ingredients": ingredients}).status_code == 422
+    medicine = create(owner, ingredients=ingredients, stock_quantity=None)
+    path = f"{MEDICINES}/{medicine['id']}"
+    assert medicine["identity_status"] == "unconfirmed"
+    assert medicine["stock_quantity"] is None and medicine["stock_unit"] is None
+    assert owner.patch(path, headers=headers, json={"confirm_identity": True}).status_code == 422
+    assert owner.patch(path, headers=headers, json={"ingredients": []}).status_code == 422
+    updated = owner.patch(path, headers=headers, json={"brand_name": "Edited pack", "manufacturer": "Example manufacturer"})
+    assert updated.status_code == 200 and updated.json()["identity_status"] == "unconfirmed"
+    assert updated.json()["ingredients"] == [{"name": None, "salt": None, "strength": "12 mg", "unit": None, "release_type": None}]
+
+    with postgres_sessions.begin() as db:
+        legacy = Medicine(patient_id=UUID(patient_id), brand_name="Existing name-only record")
+        db.add(legacy)
+        db.flush()
+        legacy_path = f"{MEDICINES}/{legacy.id}"
+    legacy_edit = owner.patch(legacy_path, headers=headers, json={"manufacturer": "Edited legacy record"})
+    assert legacy_edit.status_code == 200 and legacy_edit.json()["identity_status"] == "unconfirmed"
+
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+    assert owner.post(SCHEDULES, headers=headers, json=schedule_body(medicine, scheduled_time="00:00", start_date=today)).status_code == 201
+    dose = owner.get(f"{API}/doses/today").json()["doses"][0]
+    confirmed = owner.post(f"{API}/doses/{dose['id']}/confirm", headers=headers, json={})
+    assert confirmed.status_code == 200 and confirmed.json()["stock_update"]["status"] == "missing"
+    assert owner.get(path).json()["stock_quantity"] is None
 
 
 def test_pending_and_linked_caregiver_authorization(clients, postgres_sessions, s3):
@@ -117,8 +151,23 @@ def test_pending_and_linked_caregiver_authorization(clients, postgres_sessions, 
     token = invite(caregiver, profile)["token"]
     assert accept(patient, token).status_code == 200
     assert patient.get(path).status_code == 200
-    assert patient.patch(path + "/stock", headers=csrf(patient), json={"stock_quantity": 2}).status_code == 403
+    assert patient.patch(path + "/stock", headers=csrf(patient), json={"stock_quantity": 2}).status_code == 200
     assert caregiver.patch(path + "/stock", headers=csrf(caregiver), json={"stock_quantity": 2}).status_code == 200
+    assert patient.post(MEDICINES, json={"brand_name": "No CSRF", "ingredients": [{"strength": "10"}]}).status_code == 403
+    assert patient.post(MEDICINES, headers=csrf(patient), json={
+        "patient_id": stranger_profile["id"], "brand_name": "Cross patient", "ingredients": [{"strength": "10"}],
+    }).status_code == 404
+    patient_medicine = create(patient, patient_id=profile["id"])
+    patient_path = f"{MEDICINES}/{patient_medicine['id']}"
+    assert patient.patch(patient_path, headers=csrf(patient), json={"brand_name": "Patient edit"}).status_code == 200
+    patient_schedule = patient.post(SCHEDULES, headers=csrf(patient), json=schedule_body(patient_medicine))
+    assert patient_schedule.status_code == 201
+    schedule_path = f"{SCHEDULES}/{patient_schedule.json()['id']}"
+    assert stranger.patch(schedule_path, headers=csrf(stranger), json={"scheduled_time": "09:00"}).status_code == 404
+    assert patient.patch(schedule_path, headers=csrf(patient), json={"scheduled_time": "09:00"}).status_code == 200
+    assert upload(patient, patient_medicine).status_code == 201
+    assert patient.delete(schedule_path, headers=csrf(patient)).json()["is_active"] is False
+    assert patient.delete(patient_path, headers=csrf(patient)).json()["archived"] is True
 
 
 def test_schedule_crud_and_preserved_dose_snapshot(clients, postgres_sessions):

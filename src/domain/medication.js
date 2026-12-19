@@ -77,7 +77,7 @@ export function label(medicine) {
 }
 
 export function stockDays(medicine) {
-  return medicine.stock === '' || !medicine.times.length ? null : Math.floor(Number(medicine.stock) / (medicine.times.length * Number(medicine.quantity)))
+  return medicine.stock == null || medicine.stock === '' || !medicine.times.length ? null : Math.floor(Number(medicine.stock) / (medicine.times.length * Number(medicine.quantity)))
 }
 
 export function getDoses(medicines, records, day, now = new Date()) {

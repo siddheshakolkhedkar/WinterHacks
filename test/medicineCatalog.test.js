@@ -27,6 +27,21 @@ test('preserves decimal stock and schedule quantities and validates dates', () =
   assert.throws(() => schedulePayload({ ...draft, end_date: '2026-12-19' }), /End date/)
 })
 
+test('manual name and strength can be saved without scanner confirmation or stock data', () => {
+  const draft = identityDraft({ brand_name: 'Box', ingredients: [{ strength: '12 mg' }] })
+  const payload = identityPayload(draft, false, true)
+  assert.equal(payload.brand_name, 'Box')
+  assert.equal(payload.ingredients[0].strength, '12 mg')
+  assert.equal(payload.ingredients[0].name, null)
+  assert.equal(payload.ingredients[0].unit, null)
+  assert.equal(payload.confirm_identity, undefined)
+  assert.throws(() => identityPayload(draft, true, true), /confirm the label/)
+  assert.throws(() => identityPayload(identityDraft({ brand_name: 'Box' }), false, true), /name and strength/)
+  assert.throws(() => identityPayload({ ...draft, brand_name: '' }, false, true), /name and strength/)
+  assert.equal(stockPayload({ stock_quantity: '' }).stock_quantity, null)
+  assert.equal(stockPayload({ stock_quantity: '0' }).stock_quantity, '0')
+})
+
 test('reads SigV4 expiration in UTC and tolerates unsigned sources', () => {
   const url = 'https://example.test/reference.jpg?X-Amz-Date=20261218T142801Z&X-Amz-Expires=900'
   assert.equal(new Date(signedPhotoExpiry(url)).toISOString(), '2026-12-18T14:43:01.000Z')

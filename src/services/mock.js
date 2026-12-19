@@ -118,12 +118,12 @@ export const mockService = {
       }
       case 'medicine': {
         const old = workspace.medicines.find(item => item.id === data.id)
-        const { ingredients, name, form, release, photo, quantity } = data
+        const { ingredients, name, form, release, photo, quantity, identity_status } = data
         const schedules = old?.schedules ?? (old ? [{ day: old.start, times: old.times, identity: old }] : [])
         const today = dateKey()
         const medicine = {
           ...data, id: data.id || id(), start: old?.start || today,
-          schedules: [...schedules.filter(item => item.day < today), { day: today, times: data.times, identity: { ingredients, name, form, release, photo, quantity } }],
+          schedules: [...schedules.filter(item => item.day < today), { day: today, times: data.times, identity: { ingredients, name, form, release, photo, quantity, identity_status } }],
         }
         workspace.medicines = [...workspace.medicines.filter(item => item.id !== medicine.id), medicine]
         break
@@ -150,7 +150,7 @@ export const mockService = {
         }
         workspace.records[dose.id] = { ...dose, status, snoozedUntil: null }
         const medicine = workspace.medicines.find(item => item.id === dose.medicine.id)
-        if (status === 'taken' && medicine && medicine.stock !== '') medicine.stock = String(Math.max(0, Number(medicine.stock) - Number(dose.medicine.quantity)))
+        if (status === 'taken' && medicine?.stock != null && medicine.stock !== '') medicine.stock = String(Math.max(0, Number(medicine.stock) - Number(dose.medicine.quantity)))
         break
       }
       case 'alert':
@@ -166,7 +166,7 @@ export const mockService = {
     if (sample === 'correct') detected = medicine
     if (sample === 'wrong') detected = { ...medicine, name: 'Different medicine' }
     if (sample === 'uncertain') detected = { name: medicine.name }
-    return { status: classifyLabel(medicine, detected), detected: detected ? [detected.name, detected.ingredients && label(detected), detected.form, detected.release].filter(Boolean).join(' · ') : '', sample: Boolean(sample) }
+    return { status: medicine.identity_status === 'unconfirmed' ? 'uncertain' : classifyLabel(medicine, detected), detected: detected ? [detected.name, detected.ingredients && label(detected), detected.form, detected.release].filter(Boolean).join(' · ') : '', sample: Boolean(sample) }
   },
   async extract() {
     return { name: 'Sample medicine', ingredients: [{ name: 'Sample ingredient', strength: '10', unit: 'mg' }], form: 'Tablet', release: 'Immediate release' }

@@ -13,11 +13,17 @@ export function identityDraft(medicine) {
   }
 }
 
-export function identityPayload(draft, confirmed = false) {
+export function hasManualIdentity(draft) {
+  return Boolean((nullable(draft.brand_name) || nullable(draft.generic_label)) &&
+    draft.ingredients.some(ingredient => nullable(ingredient.strength)))
+}
+
+export function identityPayload(draft, confirmed = false, requireMinimum = false) {
   const fields = Object.fromEntries(identityFields.map(key => [key, nullable(draft[key])]))
   fields.ingredients = draft.ingredients.map(ingredient =>
     Object.fromEntries(ingredientFields.map(key => [key, nullable(ingredient[key])])))
     .filter(ingredient => Object.values(ingredient).some(Boolean))
+  if (requireMinimum && !hasManualIdentity(draft)) throw new Error('Enter a medicine name and strength.')
   if (!fields.brand_name && !fields.generic_label && !fields.composition_text &&
       !fields.ingredients.some(item => item.name || item.salt)) {
     throw new Error('Enter a medicine name, composition, or named ingredient.')

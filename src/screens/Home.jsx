@@ -56,5 +56,9 @@ export default function Home() {
       <Button to={due ? '/check?dose=' + encodeURIComponent(due.id) : '/check'} variant="camera" className="home-camera" aria-label={t('Is this the right medicine?')}><Camera size={44} /></Button>
       <p className="camera-label">{t('Is this the right medicine?')}</p>
     </div>
+    {data.patient && <div className="actions">
+      <Button to="/medicines?add=1">{t('Add medicine')}</Button>
+      <Button variant="soft" to="/medicines">{t('Medicines')}</Button>
+    </div>}
   </div>
 }

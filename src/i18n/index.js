@@ -58,6 +58,8 @@ const entries = [
   ['The required label details match the scheduled medicine. A label match cannot establish that a medicine is safe for you.', 'लेबल की ज़रूरी जानकारी निर्धारित दवा से मेल खाती है। इससे दवा की सुरक्षा तय नहीं होती।', 'लेबलवरील आवश्यक माहिती नियोजित औषधाशी जुळते. यावरून औषध तुमच्यासाठी सुरक्षित आहे की नाही हे ठरत नाही.'],
   ['The label could not be verified. Try a clear photo of the complete label or ask your caregiver for help.', 'लेबल की पुष्टि नहीं हो सकी। पूरे लेबल की साफ़ तस्वीर लें या अपने देखभालकर्ता से मदद माँगें।', 'लेबलची पडताळणी होऊ शकली नाही. पूर्ण लेबलचा स्पष्ट फोटो घ्या किंवा काळजीवाहकाची मदत घ्या.'],
   ['Add medicine', 'दवा जोड़ें', 'औषध जोडा'], ['Edit medicine', 'दवा बदलें', 'औषध संपादित करा'],
+  ['Enter a medicine name and strength.', 'दवा का नाम और मात्रा दर्ज करें।', 'औषधाचे नाव आणि क्षमता भरा.'],
+  ['Only a medicine name and strength are required for manual entry.', 'खुद दर्ज करने के लिए केवल दवा का नाम और मात्रा ज़रूरी हैं।', 'स्वतः नोंद करताना फक्त औषधाचे नाव आणि क्षमता आवश्यक आहेत.'],
   ['Register medicine', 'दवा दर्ज करें', 'औषध नोंदवा'], ['Medicine name', 'दवा का नाम', 'औषधाचे नाव'],
   ['Generic name', 'जेनेरिक नाम', 'जेनेरिक नाव'], ['Formulation', 'दवा का रूप', 'औषधाचे स्वरूप'],
   ['Manufacturer', 'निर्माता', 'उत्पादक'], ['Composition', 'संयोजन', 'घटक रचना'],

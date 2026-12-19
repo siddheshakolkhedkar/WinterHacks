@@ -172,6 +172,15 @@ def test_extract_review_and_caregiver_pending_verification(clients, postgres_ses
     assert scan(caregiver, EXTRACT).status_code == 502
 
 
+def test_sparse_manual_identity_cannot_match_a_readable_scan(clients, extractor):
+    owner = clients()
+    register(owner, "patient", "scanner-sparse@example.test")
+    medicine = create(owner, brand_name=IDENTITY["brand_name"], ingredients=[{"strength": "500"}])
+    response = scan(owner, medicine_id=medicine["id"])
+    assert response.status_code == 200 and response.json()["status"] == "uncertain"
+    assert "not been confirmed" in response.json()["reasons"][0]
+
+
 def test_confirmed_verification_persists_both_target_types_without_stock_or_dose_changes(clients, postgres_sessions, extractor):
     owner, stranger = clients(), clients()
     register(owner, "patient", "scanner-dose@example.test")

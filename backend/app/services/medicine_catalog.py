@@ -5,9 +5,8 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models import CaregiverLink, DoseRecord, MedicationSchedule, Medicine, MedicineImage, PatientProfile, Prescription, User
-from app.models.accounts import LinkStatus, UserRole
-from app.schemas.medicines import MedicineFields
+from app.models import DoseRecord, MedicationSchedule, Medicine, MedicineImage, PatientProfile, Prescription, User
+from app.schemas.medicines import MedicineCreate, MedicineFields
 from app.services.patient_access import accessible_profiles, require_patient_access
 
 IDENTITY_FIELDS = {"brand_name", "generic_label", "composition_text", "ingredients", "formulation", "manufacturer"}
@@ -22,12 +21,7 @@ def catalog_patient(db: Session, user: User, patient_id: UUID | None, *, write: 
         if write:
             raise HTTPException(404, "Patient profile not found.")
         return None
-    patient = require_patient_access(db, user, patient_id, lock=write)
-    if write and user.role == UserRole.PATIENT and db.scalar(select(CaregiverLink.id).where(
-        CaregiverLink.patient_id == patient.id, CaregiverLink.status == LinkStatus.ACTIVE,
-    )) is not None:
-        raise HTTPException(403, "Your linked caregiver manages this medicine catalog.")
-    return patient
+    return require_patient_access(db, user, patient_id, lock=write)
 
 
 def get_medicine(db: Session, user: User, medicine_id: UUID, *, write: bool = False) -> Medicine:
@@ -60,7 +54,13 @@ def select_primary_image(db: Session, medicine: Medicine, image_id: UUID | None)
         photo.is_primary = True
 
 
+def has_manual_identity(medicine: Medicine) -> bool:
+    return bool((medicine.brand_name or medicine.generic_label) and
+                any(item.get("strength") for item in medicine.ingredients or []))
+
+
 def save_identity(db: Session, medicine: Medicine, body: MedicineFields, user: User) -> None:
+    require_minimum = isinstance(body, MedicineCreate) or has_manual_identity(medicine)
     changes = body.model_dump(exclude_unset=True, exclude={"patient_id", "confirm_identity", "primary_image_id"})
     if body.ingredients is not None:
         changes["ingredients"] = [ingredient.model_dump(mode="json", exclude_none=True) for ingredient in body.ingredients]
@@ -80,6 +80,8 @@ def save_identity(db: Session, medicine: Medicine, body: MedicineFields, user: U
     for key, value in changes.items():
         setattr(medicine, key, value)
     ingredients = medicine.ingredients or []
+    if require_minimum and not has_manual_identity(medicine):
+        raise HTTPException(422, "Enter a medicine name and strength.")
     if not (medicine.brand_name or medicine.generic_label or medicine.composition_text
             or any(item.get("name") or item.get("salt") for item in ingredients)):
         raise HTTPException(422, "Provide a medicine name, composition, or named ingredient.")

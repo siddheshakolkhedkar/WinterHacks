@@ -4,7 +4,7 @@ import { Button, Confirm, Notice, PhotoTile, Sheet, useAction } from '../compone
 import ReferencePhoto from '../components/ReferencePhoto.jsx'
 import ScannerCamera from '../components/ScannerCamera.jsx'
 import {
-  blankIngredient, identityDraft, identityPayload, scheduleDraft, schedulePayload, stockDraft, stockPayload,
+  blankIngredient, hasManualIdentity, identityDraft, identityPayload, scheduleDraft, schedulePayload, stockDraft, stockPayload,
 } from '../domain/medicineCatalog.js'
 import { reviewExtraction, scanImageTypes, validateScanImage } from '../domain/scanner.js'
 import { service } from '../services/api.js'
@@ -51,7 +51,7 @@ function PrintedEvidence({ identity }) {
   </details>
 }
 
-export default function MedicineEditor({ medicine, onClose, onUncertainCreate, onCreationChecked }) {
+export default function MedicineEditor({ medicine, onClose, onRegistered, onUncertainCreate, onCreationChecked }) {
   const { data, run, t, now } = useApp()
   const [current, setCurrent] = useState(null)
   const [draft, setDraft] = useState(() => identityDraft(medicine))
@@ -71,6 +71,7 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
   const [creationUncertain, setCreationUncertain] = useState(false)
   const [showScanner, setShowScanner] = useState(false)
   const [extraction, setExtraction] = useState(null)
+  const [aiAssisted, setAiAssisted] = useState(false)
   const [scanNotice, setScanNotice] = useState('')
   const [scanError, setScanError] = useState('')
   const { act, pending, error } = useAction()
@@ -134,18 +135,19 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
       return
     }
     setDraft(review.draft)
+    setAiAssisted(true)
     setExtraction(extracted)
     setShowScanner(false)
     setScanNotice('Review the extracted details against the packaging. Correct any errors and fill in missing fields.')
   }
 
-  async function saveIdentity() {
-    if (!current && !verified) throw new Error('Confirm that you checked the medicine identity before saving.')
+  async function saveIdentity(continueEditing) {
+    if (aiAssisted && !verified) throw new Error('Confirm that you checked the medicine identity before saving.')
     if (identityFields.some(([key, , limit]) => draft[key].length > limit) ||
         draft.ingredients.some(item => ingredientFields.some(([key, , limit]) => item[key].length > limit))) {
       throw new Error('An extracted field is too long. Shorten it before saving.')
     }
-    const payload = identityPayload(draft, verified)
+    const payload = identityPayload(draft, verified, !current || hasManualIdentity(identityDraft(current)))
     let saved
     if (current) {
       const previous = identityPayload(identityDraft(current))
@@ -171,8 +173,10 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
     setDraft(identityDraft(saved))
     setVerified(false)
     setExtraction(null)
+    setAiAssisted(false)
     setScanNotice('')
-    await sync(saved.id)
+    const synced = await sync(saved.id)
+    if (synced && !current && !continueEditing) onRegistered?.()
   }
 
   async function saveStock() {
@@ -265,8 +269,12 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
         {extraction && !showScanner && preview && <div className="glass camera-preview"><img src={preview} alt={t('Medicine packaging photo')} /></div>}
         {extraction && <PrintedEvidence identity={extraction} />}
       </section>}
-      <form className="form-stack" onSubmit={submit(saveIdentity)}>
+      <form className="form-stack" onSubmit={event => {
+        const continueEditing = event.nativeEvent.submitter?.value === 'continue'
+        return submit(() => saveIdentity(continueEditing))(event)
+      }}>
         <fieldset className="form-stack" disabled={pending || creationUncertain}>
+          {!current && !aiAssisted && <small>{t('Only a medicine name and strength are required for manual entry.')}</small>}
           <div className="form-pair"><TextFields fields={identityFields} values={draft} change={updateDraft} /></div>
           <label>{t('Composition')}<input maxLength={4000} value={draft.composition_text} onChange={event => updateDraft('composition_text', event.target.value)} /></label>
           <fieldset><legend>{t('Active ingredients')}</legend>
@@ -279,9 +287,10 @@ export default function MedicineEditor({ medicine, onClose, onUncertainCreate, o
             <Button variant="soft" disabled={draft.ingredients.length >= 40} onClick={() => updateDraft('ingredients', [...draft.ingredients, blankIngredient()])}><Plus size={17} />{t('Add ingredient')}</Button>
           </fieldset>
           {current && <small>{t(current.identity_status === 'confirmed' ? 'Identity confirmed' : 'Identity unconfirmed')}</small>}
-          <label className="toggle"><input type="checkbox" required={!current} checked={verified} onChange={event => setVerified(event.target.checked)} />{t('I checked the medicine identity against the packaging.')}</label>
+          <label className="toggle"><input type="checkbox" required={aiAssisted} checked={verified} onChange={event => setVerified(event.target.checked)} />{t('I checked the medicine identity against the packaging.')}</label>
           {!current && <div className="form-pair"><TextFields fields={stockFields} values={stock} change={updateStock} numeric={['stock_quantity', 'low_stock_threshold']} /></div>}
-          <Button type="submit" disabled={pending || creationUncertain}>{t(current ? 'Save medicine' : 'Save medicine and continue')}</Button>
+          <Button type="submit" disabled={pending || creationUncertain}>{t(current || onRegistered ? 'Save medicine' : 'Save medicine and continue')}</Button>
+          {!current && onRegistered && file && <Button type="submit" variant="soft" value="continue">{t('Save medicine and continue')}</Button>}
         </fieldset>
       </form>
       {creationUncertain && <Button variant="soft" disabled={pending} onClick={() => act(async () => {

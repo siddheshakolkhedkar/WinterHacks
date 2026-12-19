@@ -20,14 +20,14 @@ import Medicines from './screens/Medicines.jsx'
 import Settings from './screens/Settings.jsx'
 import { AppProvider, useApp } from './state/AppState.jsx'
 
-function Guard({ role, manage = false, children }) {
+function Guard({ role, children }) {
   const { data, error, load } = useApp()
   if (!data) return <Shell plain title="Medicine Assistant"><GlassCard>
     {error ? <><Notice>{error}</Notice><Button onClick={load}>Retry</Button></> : <p role="status">Loading workspace…</p>}
   </GlassCard></Shell>
   const current = data.session?.role
   if (!current) return <Navigate replace to="/start" />
-  if ((role && current !== role) || (manage && current === 'patient' && data.patient?.linked)) return <Navigate replace to={'/' + current} />
+  if (role && current !== role) return <Navigate replace to={'/' + current} />
   return children
 }
 
@@ -39,7 +39,7 @@ function SettingsRoute() {
 function MedicinesRoute() {
   const { data } = useApp()
   const patient = data.session.role === 'patient'
-  return <Shell title="Medicines" plain={patient} back={patient ? '/settings' : undefined}><Medicines /></Shell>
+  return <Shell title="Medicines" plain={patient} back={patient ? '/patient' : undefined}><Medicines /></Shell>
 }
 
 function Pair() {
@@ -65,7 +65,7 @@ function App() {
     <Route path="/calendar" element={<Guard><Shell title="Calendar"><Calendar /></Shell></Guard>} />
     <Route path="/caregiver" element={<Guard role="caregiver"><Shell><Caregiver /></Shell></Guard>} />
     <Route path="/patient-setup" element={<Guard role="caregiver"><Shell title="Patient setup" back="/caregiver"><PatientSetup /></Shell></Guard>} />
-    <Route path="/medicines" element={<Guard manage><MedicinesRoute /></Guard>} />
+    <Route path="/medicines" element={<Guard><MedicinesRoute /></Guard>} />
     <Route path="/settings" element={<Guard><SettingsRoute /></Guard>} />
     <Route path="/pair" element={<Guard role="patient"><Pair /></Guard>} />
     <Route path="*" element={<Navigate replace to="/" />} />

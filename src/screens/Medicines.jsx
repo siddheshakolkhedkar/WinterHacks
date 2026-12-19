@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Camera, Pencil, Plus, X } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, PhotoTile, Sheet, useAction } from '../components/ui.jsx'
 import { label, stockDays } from '../domain/medication.js'
 import { service } from '../services/api.js'
@@ -8,16 +9,19 @@ import { useApp } from '../state/AppState.jsx'
 import ReferencePhoto from '../components/ReferencePhoto.jsx'
 import MedicineEditor from './MedicineEditor.jsx'
 
-const blankIngredient = () => ({ name: '', strength: '', unit: 'mg' })
-const blankMedicine = () => ({ name: '', ingredients: [blankIngredient()], form: '', release: '', times: ['08:00'], quantity: '1', stock: '', photo: '' })
+const blankIngredient = () => ({ name: '', strength: '', unit: '' })
+const blankMedicine = () => ({ name: '', ingredients: [blankIngredient()], form: '', release: '', times: [], quantity: '1', stock: null, photo: '' })
 
 function MedicineForm({ medicine, onClose }) {
-  const { run, demo } = useApp()
+  const { run, demo, t } = useApp()
   const { act, pending, error } = useAction()
   const [draft, setDraft] = useState(() => medicine ?? blankMedicine())
   const [review, setReview] = useState(false)
   const [reviewed, setReviewed] = useState(false)
-  const change = (key, value) => setDraft(current => ({ ...current, [key]: value }))
+  const change = (key, value) => {
+    setDraft(current => ({ ...current, [key]: value }))
+    if (['name', 'ingredients', 'form', 'release'].includes(key)) setReviewed(false)
+  }
   const setAt = (field, index, value) => change(field, draft[field].map((item, i) => index === i ? value : item))
   const removeAt = (field, index) => change(field, draft[field].filter((_, i) => index !== i))
   async function extract() {
@@ -32,10 +36,13 @@ function MedicineForm({ medicine, onClose }) {
       act(async () => {
         if (review && !reviewed) throw new Error('Review the extracted label fields before saving.')
         if (new Set(draft.times).size !== draft.times.length) throw new Error('Enter different times for each scheduled dose.')
-        const ingredients = draft.ingredients.map(item => ({ ...item, name: item.name.trim(), unit: item.unit.trim() }))
+        const ingredients = draft.ingredients.map(item => ({ ...item, name: item.name.trim(), unit: item.unit.trim(), strength: String(item.strength ?? '').trim() }))
+          .filter(item => item.name || item.unit || item.strength)
         const identity = { name: draft.name.trim(), form: draft.form.trim(), release: draft.release.trim() }
-        if (Object.values(identity).some(value => !value) || ingredients.some(item => !item.name || !item.unit)) throw new Error('Complete every medicine identity field.')
-        await run('mutate', 'medicine', { ...draft, ...identity, ingredients, times: [...draft.times].sort() })
+        if (!identity.name || !ingredients.some(item => item.strength)) throw new Error('Enter a medicine name and strength.')
+        if (review && (!identity.form || !identity.release || ingredients.some(item => !item.name || !item.unit || !item.strength))) throw new Error('Complete every medicine identity field.')
+        await run('mutate', 'medicine', { ...draft, ...identity, ingredients, times: [...draft.times].sort(),
+          stock: draft.stock === '' ? null : draft.stock, identity_status: review ? 'confirmed' : 'unconfirmed' })
         onClose()
       })
     }}>
@@ -50,21 +57,21 @@ function MedicineForm({ medicine, onClose }) {
       {review && <Notice>{demo ? 'Sample extraction uses fictional fields. Review and replace them with the label details.' : 'Review the extracted fields against the original label.'}</Notice>}
       <label>Medicine name<input required value={draft.name} onChange={event => change('name', event.target.value)} /></label>
       <fieldset><legend>Active ingredients</legend>{draft.ingredients.map((ingredient, index) => <div className="ingredient-grid" key={index}>
-        {[['name', 'Ingredient', 'text'], ['strength', 'Strength', 'number'], ['unit', 'Unit', 'text']].map(([key, title, type]) =>
-          <label key={key}>{title}<input required type={type} min={type === 'number' ? '0.000001' : undefined} step={type === 'number' ? 'any' : undefined} value={ingredient[key]} onChange={event => setAt('ingredients', index, { ...ingredient, [key]: event.target.value })} /></label>)}
+        {[['name', 'Ingredient'], ['strength', 'Strength'], ['unit', 'Unit']].map(([key, title]) =>
+          <label key={key}>{title}<input required={review} value={ingredient[key]} onChange={event => setAt('ingredients', index, { ...ingredient, [key]: event.target.value })} /></label>)}
         {draft.ingredients.length > 1 && <Button className="icon-button" variant="soft" aria-label={'Remove ingredient ' + (index + 1)} onClick={() => removeAt('ingredients', index)}><X size={17} /></Button>}
       </div>)}
       <Button variant="soft" onClick={() => change('ingredients', [...draft.ingredients, blankIngredient()])}><Plus size={17} />Add ingredient</Button></fieldset>
-      <div className="form-pair"><label>Formulation<input required placeholder="e.g. Tablet" value={draft.form} onChange={event => change('form', event.target.value)} /></label>
-        <label>Release<input required placeholder="e.g. Immediate release" value={draft.release} onChange={event => change('release', event.target.value)} /></label></div>
+      <div className="form-pair"><label>Formulation<input required={review} placeholder="e.g. Tablet" value={draft.form} onChange={event => change('form', event.target.value)} /></label>
+        <label>Release<input required={review} placeholder="e.g. Immediate release" value={draft.release} onChange={event => change('release', event.target.value)} /></label></div>
       <fieldset><legend>Daily schedule</legend>{draft.times.map((time, index) => <div className="schedule-input" key={index}>
         <label>Time {index + 1}<input required type="time" value={time} onChange={event => setAt('times', index, event.target.value)} /></label>
-        {draft.times.length > 1 && <Button className="icon-button" variant="soft" aria-label={'Remove time ' + (index + 1)} onClick={() => removeAt('times', index)}><X size={17} /></Button>}
+        <Button className="icon-button" variant="soft" aria-label={'Remove time ' + (index + 1)} onClick={() => removeAt('times', index)}><X size={17} /></Button>
       </div>)}<Button variant="soft" onClick={() => change('times', [...draft.times, ''])}><Plus size={17} />Add time</Button></fieldset>
-      <div className="form-pair"><label>Units per dose<input required type="number" min="0.01" step="any" value={draft.quantity} onChange={event => change('quantity', event.target.value)} /></label>
-        <label>Stock units (optional)<input type="number" min="0" step="any" value={draft.stock} onChange={event => change('stock', event.target.value)} /></label></div>
+      <div className="form-pair"><label>Units per dose<input required={draft.times.length > 0} type="number" min="0.01" step="any" value={draft.quantity} onChange={event => change('quantity', event.target.value)} /></label>
+        <label>Stock units (optional)<input type="number" min="0" step="any" value={draft.stock ?? ''} onChange={event => change('stock', event.target.value)} /></label></div>
       {review && <label className="toggle"><input type="checkbox" required checked={reviewed} onChange={event => setReviewed(event.target.checked)} />I verified the medicine identity fields against the label.</label>}
-      <Notice>{error}</Notice>
+      <Notice>{t(error)}</Notice>
       <Button disabled={pending} type="submit">{pending ? 'Please wait…' : 'Save medicine'}</Button>
     </form>
   </Sheet>
@@ -91,6 +98,8 @@ function MedicineRow({ medicine, onEdit, onArchive }) {
 
 export default function Medicines() {
   const { data, run, demo, t } = useApp()
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
   const [edit, setEdit] = useState(null)
   const [archive, setArchive] = useState(null)
   const [refreshError, setRefreshError] = useState('')
@@ -98,7 +107,14 @@ export default function Medicines() {
   const { act, pending } = useAction()
   if (!data.patient) return <GlassCard className="stack"><h2>{t('No patient yet')}</h2><p>{t('Create a patient profile before adding medicines.')}</p><Button to="/patient-setup">{t('Set up patient')}</Button></GlassCard>
   const patientId = data.patient.id
+  const patient = data.session.role === 'patient'
+  const editor = edit ?? (patient && params.get('add') === '1' ? { medicine: null, patientId } : null)
+  const patientRegistration = patient && editor && !editor.medicine
   const checkNeeded = !demo && checkPatient === patientId
+  const closeEditor = () => {
+    setEdit(null)
+    if (patientRegistration) navigate(checkNeeded ? '/medicines' : '/patient', { replace: true })
+  }
   const active = data.medicines.filter(item => !item.archived)
   const archived = data.medicines.filter(item => item.archived)
   async function refresh() {
@@ -113,7 +129,7 @@ export default function Medicines() {
   function open(medicine) { setEdit({ medicine, patientId }) }
   return <div className="stack medicines-screen">
     {refreshError && <div><Notice>{t(refreshError)}</Notice><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Retry workspace refresh')}</Button></div>}
-    {checkNeeded && !edit && <GlassCard className="stack">
+    {checkNeeded && !editor && <GlassCard className="stack">
       <Notice>{t('Registration may have saved. Check the medicine list before starting another registration.')}</Notice>
       <div><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Check medicine list')}</Button></div>
     </GlassCard>}
@@ -121,9 +137,9 @@ export default function Medicines() {
     {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => open(medicine)} onArchive={() => setArchive({ medicine, patientId })} />)}
     {archived.length > 0 && <section className="stack"><h2>{t('Archived medicines')}</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}
     <Button variant="accent" className="fab icon-button" aria-label={t('Add medicine')} disabled={checkNeeded} onClick={() => open(null)}><Plus size={29} /></Button>
-    {edit && edit.patientId === patientId && (demo
-      ? <MedicineForm medicine={edit.medicine} onClose={() => setEdit(null)} />
-      : <MedicineEditor medicine={edit.medicine} onClose={() => setEdit(null)}
+    {editor && editor.patientId === patientId && (demo
+      ? <MedicineForm medicine={editor.medicine} onClose={closeEditor} />
+      : <MedicineEditor medicine={editor.medicine} onClose={closeEditor} onRegistered={patientRegistration ? closeEditor : undefined}
         onUncertainCreate={() => setCheckPatient(patientId)} onCreationChecked={() => setCheckPatient(null)} />)}
     {archive && archive.patientId === patientId && <Confirm title={t('Discontinue') + ' ' + archive.medicine.name + '?'} onClose={() => setArchive(null)} onConfirm={async () => {
       if (demo) await run('mutate', 'archive', { id: archive.medicine.id })

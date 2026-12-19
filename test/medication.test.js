@@ -35,6 +35,7 @@ test('shares Cold Wave thresholds and estimates stock from daily quantity', () =
   assert.deepEqual(Object.values(policy).map(item => [item.escalation, item.stockDays]), [[30, 1], [15, 3], [2, 3]])
   assert.equal(stockDays(medicine), 4)
   assert.equal(stockDays({ ...medicine, stock: '' }), null)
+  assert.equal(stockDays({ ...medicine, stock: null }), null)
 })
 
 test('redeems an invitation once and separates caregiver access on unlink', async t => {
@@ -70,4 +71,14 @@ test('sample scans leave doses unchanged and recording is idempotent', async () 
   const retry = await mockService.mutate('dose', { dose, status: 'skipped' })
   assert.equal(retry.records[dose.id].status, 'taken')
   assert.equal(retry.medicines[0].stock, first.medicines[0].stock)
+})
+
+test('mock sparse medicines stay unconfirmed and keep unknown stock after taking a dose', async () => {
+  await mockService.demo('patient')
+  const sparse = { ...medicine, stock: null, form: '', release: '',
+    ingredients: [{ name: '', strength: '10', unit: '' }], identity_status: 'unconfirmed' }
+  await mockService.mutate('medicine', sparse)
+  assert.equal((await mockService.scan({ medicine: sparse, sample: 'correct' })).status, 'uncertain')
+  const next = await mockService.mutate('dose', { dose: { id: 'sparse-dose', medicine: sparse }, status: 'taken' })
+  assert.equal(next.medicines.find(item => item.id === sparse.id).stock, null)
 })
