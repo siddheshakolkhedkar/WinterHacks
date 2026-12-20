@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Bell, Download, Languages, LogOut, Snowflake, Users } from 'lucide-react'
+import { Bell, ChevronRight, Download, Languages, LogOut, Pill, Snowflake, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, useAction } from '../components/ui.jsx'
 import { ReminderPolicyDetails } from '../components/ColdCard.jsx'
@@ -57,6 +57,12 @@ export default function Settings() {
         {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Connect with family')}</Button>}
       </div>
     </GlassCard>
+    {role === 'patient' && data.patient && <GlassCard>
+      <Button to="/medicines" variant="soft" className="shortcut-card" style={{ width: '100%' }}>
+        <span className="inline"><Pill size={20} aria-hidden /><span><strong>{t('My medicines')}</strong><small>{t('View and manage your medicines')}</small></span></span>
+        <ChevronRight size={20} aria-hidden />
+      </Button>
+    </GlassCard>}
     <GlassCard className="stack"><h2><Download size={20} />{t('Install app')}</h2>
       {installed ? <p>Medicine Assistant is installed.</p> :
         <Button variant="soft" disabled={pending} onClick={() => act(async () => {

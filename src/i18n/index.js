@@ -286,6 +286,10 @@ const entries = [
   ['Receive medicine reminders', 'दवा के रिमाइंडर प्राप्त करें', 'औषधाच्या आठवणी मिळवा'],
   ['Listen to sample', 'नमूना सुनें', 'नमुना ऐका'],
   ['Enlarge medicine photo', 'दवा की फ़ोटो बड़ी करें', 'औषधाचा फोटो मोठा करा'],
+  ['Demo', 'डेमो', 'डेमो'],
+  ['Due now', 'अभी देय', 'आता देय'],
+  ['due', 'देय', 'देय'],
+  ['Unresolved doses', 'अपुष्ट खुराकें', 'निर्णय बाकी असलेले डोस'],
 ]
 export const languages = { en: 'English', hi: 'हिन्दी', mr: 'मराठी' }
 const dictionaries = { hi: Object.fromEntries(entries.map(([key, hi]) => [key, hi])), mr: Object.fromEntries(entries.map(([key, , mr]) => [key, mr])) }

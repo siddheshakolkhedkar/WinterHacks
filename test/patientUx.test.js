@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { mapBackendDose, statuses } from '../src/domain/medication.js'
+import { label, mapBackendDose, statuses } from '../src/domain/medication.js'
 import { verificationTarget } from '../src/domain/scanner.js'
 import { translate } from '../src/i18n/index.js'
 import { speak, stopSpeaking } from '../src/services/browser.js'
@@ -82,4 +82,24 @@ test('Hindi and Marathi translations cover patient UX labels', () => {
   assert.equal(translate('mr', 'Check my medicine'), 'माझे औषध तपासा')
   assert.equal(translate('hi', "You're all caught up for today."), 'आज की सभी दवाइयाँ हो गई हैं।')
   assert.equal(translate('mr', 'Medicine label matches'), 'औषधाचे लेबल जुळते')
+  assert.equal(translate('hi', 'Due now'), 'अभी देय')
+  assert.equal(translate('mr', 'Due now'), 'आता देय')
+  assert.equal(translate('hi', 'Demo'), 'डेमो')
+})
+
+test('label avoids repeating identical medicine and ingredient names', () => {
+  assert.equal(
+    label({
+      name: 'Metformin',
+      ingredients: [{ name: 'Metformin', strength: '500', unit: 'mg' }],
+    }),
+    '500 mg',
+  )
+  assert.equal(
+    label({
+      name: 'Dolo 650',
+      ingredients: [{ name: 'Paracetamol', strength: '650', unit: 'mg' }],
+    }),
+    'Paracetamol 650 mg',
+  )
 })
