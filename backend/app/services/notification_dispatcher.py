@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 import logging
 from typing import Any
+from urllib.parse import urlparse
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -63,6 +64,7 @@ def dispatch_pending_notifications(
     summary = DispatchSummary()
 
     if not is_vapid_configured(resolved_settings):
+        logger.warning("Push dispatch skipped: vapid_configured=False")
         summary.skipped_unconfigured = 1
         return summary
 
@@ -179,6 +181,12 @@ def dispatch_pending_notifications(
                 if sub is not None and sub.is_active:
                     sub.is_active = False
                     summary.subscriptions_deactivated += 1
+                    sub_host = urlparse(sub.endpoint).hostname or "unknown"
+                    logger.info(
+                        "Deactivated push subscription: host=%s reason=http_%s",
+                        sub_host,
+                        res.status_code,
+                    )
             elif res.outcome in {"transient_error", "rate_limited"}:
                 any_transient = True
                 if res.retry_after_seconds is not None:
@@ -193,10 +201,20 @@ def dispatch_pending_notifications(
             delay = _backoff_seconds(notif.retry_count, max_retry_after)
             notif.scheduled_at = current_utc + timedelta(seconds=delay)
             summary.notifications_retried += 1
+            logger.info(
+                "Retry scheduled for push notification: retry_count=%d delay_seconds=%d",
+                notif.retry_count,
+                delay,
+            )
         else:
             notif.retry_count += 1
             notif.status = NotificationStatus.FAILED
             summary.notifications_failed += 1
+            logger.warning(
+                "Push notification failed permanently: retry_count=%d any_transient=%s",
+                notif.retry_count,
+                any_transient,
+            )
 
     if commit_phases:
         db.commit()

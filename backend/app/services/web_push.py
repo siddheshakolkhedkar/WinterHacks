@@ -243,6 +243,7 @@ def send_web_push(
     if not is_vapid_configured(settings):
         raise RuntimeError("VAPID keys are not configured.")
 
+    host = urlparse(subscription.endpoint).hostname or "unknown"
     try:
         webpush(
             subscription_info={
@@ -259,18 +260,28 @@ def send_web_push(
         resp = exc.response
         status_code = getattr(resp, "status_code", None)
         if status_code in {404, 410}:
-            return PushSendResult(outcome="expired", status_code=status_code)
-        if status_code == 429:
+            outcome: PushOutcome = "expired"
+            result = PushSendResult(outcome=outcome, status_code=status_code)
+        elif status_code == 429:
+            outcome = "rate_limited"
             retry_after = _parse_retry_after(resp.headers.get("Retry-After") if resp is not None else None)
-            return PushSendResult(outcome="rate_limited", status_code=429, retry_after_seconds=retry_after)
-        if status_code is not None and status_code >= 500:
-            return PushSendResult(outcome="transient_error", status_code=status_code)
-        if status_code is not None and 400 <= status_code < 500:
-            return PushSendResult(outcome="permanent_error", status_code=status_code)
-        return PushSendResult(outcome="transient_error")
-    except (requests.RequestException, TimeoutError, OSError):
+            result = PushSendResult(outcome=outcome, status_code=429, retry_after_seconds=retry_after)
+        elif status_code is not None and status_code >= 500:
+            outcome = "transient_error"
+            result = PushSendResult(outcome=outcome, status_code=status_code)
+        elif status_code is not None and 400 <= status_code < 500:
+            outcome = "permanent_error"
+            result = PushSendResult(outcome=outcome, status_code=status_code)
+        else:
+            outcome = "transient_error"
+            result = PushSendResult(outcome=outcome)
+        logger.warning("Web Push delivery error: host=%s status=%s outcome=%s", host, status_code, outcome)
+        return result
+    except (requests.RequestException, TimeoutError, OSError) as exc:
+        logger.warning("Web Push network error: host=%s error_type=%s", host, type(exc).__name__)
         return PushSendResult(outcome="transient_error")
     except ValueError:
+        logger.warning("Web Push malformed subscription: host=%s", host)
         return PushSendResult(outcome="permanent_error")
 
 

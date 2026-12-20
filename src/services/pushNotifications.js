@@ -39,7 +39,21 @@ async function pushRegistration(nav) {
   if (!worker) return null
   if (!worker.getRegistration) return worker.ready
   const registration = await worker.getRegistration()
-  return registration?.active ? registration : null
+  if (registration?.active) return registration
+  if (registration && worker.ready) return worker.ready
+  return null
+}
+
+function sameApplicationServerKey(subscription, publicKey) {
+  const existing = subscription?.options?.applicationServerKey
+  if (!existing) return true
+  const existingBytes = new Uint8Array(existing)
+  const expectedBytes = urlBase64ToUint8Array(publicKey)
+  if (existingBytes.length !== expectedBytes.length) return false
+  for (let i = 0; i < existingBytes.length; i += 1) {
+    if (existingBytes[i] !== expectedBytes[i]) return false
+  }
+  return true
 }
 
 export async function subscribeToPush({ fetcher = fetch, cookies, env = typeof window !== 'undefined' ? window : {}, nav = typeof navigator !== 'undefined' ? navigator : null } = {}) {
@@ -64,6 +78,10 @@ export async function subscribeToPush({ fetcher = fetch, cookies, env = typeof w
   const registration = await pushRegistration(nav)
   if (!registration?.pushManager) return { status: 'unsupported', subscription: null }
   let subscription = await registration.pushManager.getSubscription()
+  if (subscription && !sameApplicationServerKey(subscription, keyInfo.public_key)) {
+    await subscription.unsubscribe().catch(() => {})
+    subscription = null
+  }
   const newSubscription = !subscription
   if (newSubscription) {
     subscription = await registration.pushManager.subscribe({
@@ -97,11 +115,21 @@ export async function syncPushSubscription({ fetcher = fetch, cookies, env = typ
   if (!isPushSupported(env, nav) || env.Notification.permission !== 'granted') {
     return { status: 'skipped' }
   }
-  const subscription = await getCurrentSubscription(nav)
+  const registration = await pushRegistration(nav)
+  let subscription = await registration?.pushManager?.getSubscription()
   if (!subscription) {
     return { status: 'none' }
   }
+  const api = createApiService({ fetcher, cookies })
+  const keyInfo = await api.pushPublicKey().catch(() => null)
+  if (keyInfo?.configured && keyInfo?.public_key && !sameApplicationServerKey(subscription, keyInfo.public_key)) {
+    await subscription.unsubscribe().catch(() => {})
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyInfo.public_key),
+    })
+  }
   const json = subscription.toJSON()
-  await createApiService({ fetcher, cookies }).subscribePush({ endpoint: json.endpoint, keys: json.keys })
+  await api.subscribePush({ endpoint: json.endpoint, keys: json.keys })
   return { status: 'synced' }
 }

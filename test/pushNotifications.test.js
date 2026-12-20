@@ -119,3 +119,48 @@ test('background push synchronization never asks for notification permission', a
   const nav = { serviceWorker: {} }
   assert.deepEqual(await syncPushSubscription({ env, nav, fetcher: () => assert.fail('Unexpected request') }), { status: 'skipped' })
 })
+
+test('syncPushSubscription renews stale subscription when VAPID key changes', async () => {
+  const pubKey = 'BMJZ9ue_xAD9' + 'A'.repeat(75)
+  const staleKey = new Uint8Array(65).fill(9).buffer
+  let unsubscribed = false
+  let resubscribed = false
+  const nav = {
+    serviceWorker: {
+      getRegistration: async () => ({
+        active: true,
+        pushManager: {
+          getSubscription: async () => ({
+            options: { applicationServerKey: staleKey },
+            unsubscribe: async () => { unsubscribed = true; return true },
+            toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/old', keys: { p256dh: 'old', auth: 'old' } }),
+          }),
+          subscribe: async () => {
+            resubscribed = true
+            return {
+              toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/fresh', keys: { p256dh: 'new', auth: 'new' } }),
+            }
+          },
+        },
+      }),
+    },
+  }
+  const calls = []
+  const fetcher = async (url, init) => {
+    calls.push({ url, init })
+    if (url.endsWith('/push/public-key')) {
+      return Response.json({ configured: true, public_key: pubKey })
+    }
+    return Response.json({ id: '1', endpoint: 'https://fcm.googleapis.com/fcm/send/fresh', is_active: true })
+  }
+  const res = await syncPushSubscription({
+    env: { Notification: { permission: 'granted' }, PushManager: {} },
+    nav,
+    cookies: () => '__Host-medicine_csrf=tok',
+    fetcher,
+  })
+  assert.equal(res.status, 'synced')
+  assert.equal(unsubscribed, true)
+  assert.equal(resubscribed, true)
+  assert.equal(JSON.parse(calls[1].init.body).endpoint, 'https://fcm.googleapis.com/fcm/send/fresh')
+})
