@@ -176,7 +176,7 @@ function CheckSelection() {
 
     {medicine && <GlassCard className="stack">
       <small>{t('Checking against')}</small>
-      <div className="media-row">
+      <div className="media-row responsive-summary">
         <PhotoTile medicine={medicine} />
         <div>
           <strong>{medicine.name}</strong>

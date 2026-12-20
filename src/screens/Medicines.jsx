@@ -159,7 +159,7 @@ export default function Medicines() {
   return <div className="stack">
     <div className="spread">
       <div><small>{data.patient.name}</small></div>
-      <Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} />{t('+ Add medicine')}</Button>
+      <Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} aria-hidden />{t('Add medicine')}</Button>
     </div>
     {refreshError && <div><Notice>{t(refreshError)}</Notice><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Retry workspace refresh')}</Button></div>}
     {checkNeeded && !editor && <GlassCard className="stack">
@@ -169,7 +169,7 @@ export default function Medicines() {
     {!active.length && <GlassCard className="stack">
       <h2>{t('No medicines added yet')}</h2>
       <p>{t('Add your first medicine')}</p>
-      <div><Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} />{t('+ Add medicine')}</Button></div>
+      <div><Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} aria-hidden />{t('Add medicine')}</Button></div>
     </GlassCard>}
     {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => open(medicine)} onArchive={() => setArchive({ medicine, patientId })} />)}
     {archived.length > 0 && <section className="stack"><h2>{t('Archived medicines')}</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}

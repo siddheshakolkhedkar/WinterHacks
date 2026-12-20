@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { AlarmClock, Check, CircleHelp, Clock3, Pill, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { label, statuses } from '../domain/medication.js'
@@ -14,19 +14,51 @@ export function Button({ children, to, variant = 'primary', className = '', ...p
   return <button type="button" className={classes} {...props}>{children}</button>
 }
 
+let openModals = 0
+let restoreScroll
+
+export function useModal(dialog, enabled = true) {
+  useLayoutEffect(() => {
+    const element = dialog.current
+    if (!enabled || !element) return
+
+    if (openModals === 0) {
+      const root = document.documentElement
+      const { scrollX, scrollY } = window
+      const gutter = root.style.scrollbarGutter
+      if (window.innerWidth > root.clientWidth) root.style.scrollbarGutter = 'stable'
+      root.style.setProperty('--modal-scroll-top', `${-scrollY}px`)
+      root.classList.add('modal-scroll-locked')
+      restoreScroll = () => {
+        root.classList.remove('modal-scroll-locked')
+        root.style.removeProperty('--modal-scroll-top')
+        root.style.scrollbarGutter = gutter
+        window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' })
+      }
+    }
+
+    openModals += 1
+    element.showModal()
+    return () => {
+      if (element.open) element.close()
+      openModals -= 1
+      if (openModals === 0) {
+        restoreScroll()
+        restoreScroll = undefined
+      }
+    }
+  }, [dialog, enabled])
+}
+
 export function Sheet({ title, children, onClose, centered = false }) {
   const dialog = useRef(null)
   const { t } = useApp()
-  useEffect(() => {
-    const element = dialog.current
-    element.showModal()
-    return () => element.close()
-  }, [])
+  useModal(dialog)
   return <dialog ref={dialog} className={'glass sheet ' + (centered ? 'dialog-centered' : '')} aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === dialog.current) onClose() }}>
     <div className="sheet-inner">
-      <header className="spread"><h2>{title}</h2><Button variant="soft" className="icon-button" aria-label={t('Close')} onClick={onClose}><X /></Button></header>
-      {children}
+      <header className="spread sheet-header"><h2>{title}</h2><Button variant="soft" className="icon-button" aria-label={t('Close')} onClick={onClose}><X /></Button></header>
+      <div className="sheet-body" role="region" aria-label={title} tabIndex={0}>{children}</div>
     </div>
   </dialog>
 }

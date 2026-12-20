@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { Camera, ChevronDown, Plus, Upload, X } from 'lucide-react'
-import { Button, Confirm, GlassCard, Notice, PhotoTile, Sheet, useAction } from '../components/ui.jsx'
+import { Button, Confirm, GlassCard, Notice, PhotoTile, Sheet, useAction, useModal } from '../components/ui.jsx'
 import ReferencePhoto from '../components/ReferencePhoto.jsx'
 import ScannerCamera from '../components/ScannerCamera.jsx'
 import {
@@ -50,8 +50,8 @@ function focusInvalidField(container, fieldNames) {
   for (const name of fieldNames) {
     const el = container.querySelector(`[data-field="${name}"]`)
     if (el) {
-      el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-      el.focus?.()
+      el.scrollIntoView({ block: 'nearest' })
+      el.focus({ preventScroll: true })
       return
     }
   }
@@ -99,18 +99,13 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
   const dialogRef = useRef(null)
   const bodyRef = useRef(null)
   const uploadInputRef = useRef(null)
+  const wizardId = useId()
 
   const id = medicine?.id
   const isCreateWizard = !id
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(now)
 
-  useEffect(() => {
-    if (!isCreateWizard) return
-    const el = dialogRef.current
-    if (!el) return
-    el.showModal()
-    return () => { if (el.open) el.close() }
-  }, [isCreateWizard])
+  useModal(dialogRef, isCreateWizard)
 
   useEffect(() => {
     if (!id) return
@@ -217,7 +212,8 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
     setFieldErrors({})
     setError('')
     setStep(nextStep)
-    bodyRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
+    bodyRef.current?.scrollTo({ top: 0 })
+    bodyRef.current?.focus({ preventScroll: true })
   }
 
   async function saveWizardAll() {
@@ -366,23 +362,23 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
     return <>
       <dialog ref={dialogRef} className="glass sheet wizard-sheet" aria-label={t('Add medicine')}
         onCancel={event => { event.preventDefault(); requestClose() }}>
-        <div className="wizard-inner">
+        <div className="sheet-inner">
           <header className="wizard-header">
             <div className="spread">
               <div>
                 <h2>{t('Add medicine')}</h2>
-                <small>{data.patient?.name} · {t('Step')} {step} {t('of')} 3</small>
+                <small id={`${wizardId}-step`}>{data.patient?.name} · {t('Step')} {step} {t('of')} 3</small>
               </div>
               <Button variant="soft" className="icon-button" aria-label={t('Close')} onClick={requestClose}><X /></Button>
             </div>
-            <div className="wizard-progress" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
+            <div className="wizard-progress" role="progressbar" aria-labelledby={`${wizardId}-step`} aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
               <span className={step >= 1 ? 'active' : ''} />
               <span className={step >= 2 ? 'active' : ''} />
               <span className={step >= 3 ? 'active' : ''} />
             </div>
           </header>
 
-          <div ref={bodyRef} className="wizard-body">
+          <div ref={bodyRef} className="sheet-body wizard-body" role="region" aria-labelledby={`${wizardId}-step`} tabIndex={0}>
             {step === 1 && <>
               <section className="ai-hero-card">
                 <div>
@@ -428,24 +424,28 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
                 {fieldErrors.brand_name && <span className="field-error-text" role="alert">{t(fieldErrors.brand_name)}</span>}
               </label>
 
-              <div className="form-pair">
+              <div className="strength-fields">
                 <label>
                   <FieldLabel label="Strength" required />
                   <input data-field="strength" value={primaryIng.strength} maxLength={60} inputMode="decimal"
                     placeholder={t('e.g. 650')} aria-invalid={Boolean(fieldErrors.strength)}
+                    aria-describedby={`${wizardId}-strength-hint${fieldErrors.strength ? ` ${wizardId}-strength-error` : ''}`}
                     onChange={event => updateIngredient(0, 'strength', event.target.value)} />
-                  <span className="field-hint">{t('Enter the strength printed on the medicine label.')}</span>
-                  {fieldErrors.strength && <span className="field-error-text" role="alert">{t(fieldErrors.strength)}</span>}
+                  <span>
+                    <span id={`${wizardId}-strength-hint`} className="field-hint">{t('Enter the strength printed on the medicine label.')}</span>
+                    {fieldErrors.strength && <span id={`${wizardId}-strength-error`} className="field-error-text" role="alert">{t(fieldErrors.strength)}</span>}
+                  </span>
                 </label>
 
                 <label>
                   <FieldLabel label="Strength unit" required />
                   <select data-field="unit" value={primaryIng.unit} aria-invalid={Boolean(fieldErrors.unit)}
+                    aria-describedby={fieldErrors.unit ? `${wizardId}-unit-error` : undefined}
                     onChange={event => updateIngredient(0, 'unit', event.target.value)}>
                     <option value="">{t('Choose a unit')}</option>
                     {optionListWithValue(STRENGTH_UNITS, primaryIng.unit).map(u => <option key={u} value={u}>{u}</option>)}
                   </select>
-                  {fieldErrors.unit && <span className="field-error-text" role="alert">{t(fieldErrors.unit)}</span>}
+                  {fieldErrors.unit && <span id={`${wizardId}-unit-error`} className="field-error-text" role="alert">{t(fieldErrors.unit)}</span>}
                 </label>
               </div>
 

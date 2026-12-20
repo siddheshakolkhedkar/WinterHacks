@@ -136,7 +136,7 @@ export default function Caregiver() {
   return <div className="stack">
     <Greeting name={data.session.name} />
     <GlassCard className="stack patient-compact">
-      <div className="media-row">
+      <div className="media-row responsive-summary">
         <span className="photo-tile"><UserRound /></span>
         <div>
           <h2>{patient?.name ?? t(state)}</h2>
