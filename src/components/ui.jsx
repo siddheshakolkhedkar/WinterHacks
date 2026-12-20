@@ -31,7 +31,7 @@ export function Sheet({ title, children, onClose, centered = false }) {
   </dialog>
 }
 
-const statusIcons = { upcoming: Clock3, due: AlarmClock, taken: Check, skipped: X, unconfirmed: CircleHelp, correct: Check, wrong: X, uncertain: CircleHelp }
+const statusIcons = { upcoming: Clock3, due: AlarmClock, snoozed: AlarmClock, taken: Check, skipped: X, unconfirmed: CircleHelp, correct: Check, wrong: X, uncertain: CircleHelp }
 export function StatusChip({ status, title }) {
   const { t } = useApp()
   const Icon = statusIcons[status] ?? CircleHelp

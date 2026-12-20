@@ -75,14 +75,24 @@ h2 > svg { display: inline-block; margin-right: .4em; vertical-align: -.15em; }
 .greeting p { font-size: 22px; font-weight: 300; }
 .greeting h1 { font-size: 40px; }
 .greeting time { font-size: 14px; }
-.home-stack { gap: 10px; }
-.home-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.home-stack .greeting p { font-size: 16px; }
-.home-stack .greeting h1 { font-size: 30px; }
-.reminder-pill { min-height: 38px; padding: 6px 12px; font-size: 12.5px; }
-.home-stack .card { padding: 13px 15px; border-radius: 22px; }
-.home-stack .due-card .actions { margin-top: 8px; gap: 6px; }
-.home-stack .due-card .actions .button { min-height: 40px; padding: 6px 11px; font-size: 13px; }
+.home-stack { gap: 12px; }
+.home-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.home-stack .greeting p { font-size: 17px; }
+.home-stack .greeting h1 { font-size: 28px; overflow-wrap: anywhere; }
+.reminder-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+.due-card-urgent { border: 1.5px solid rgba(198, 90, 34, 0.42); background: rgba(255, 248, 243, 0.88); }
+.due-time-hero { font-size: 1.65rem; font-weight: 600; color: var(--text); line-height: 1.15; }
+.due-med-name { font-size: 1.3rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.check-cta { width: 100%; min-height: 56px; border-radius: 20px; font-size: 17px; font-weight: 600; gap: 10px; }
+.status-snoozed { background: rgba(227, 232, 247, 0.92); color: var(--cold-text); }
+.status-due { background: #FCE3D2; color: #9E3F10; }
+.status-upcoming { background: #E1ECF8; color: #2F5F9E; }
+.result-match { background: #E9F7EF; border-color: #A9DFBF; }
+.result-mismatch { background: #FDEDEC; border-color: #F5B7B1; }
+.result-uncertain { background: #FEF5E7; border-color: #FAD7A0; }
+.shortcut-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; }
+.photo-enlarge-btn { padding: 0; border-radius: 16px; }
+.photo-full { width: 100%; max-height: 65dvh; object-fit: contain; border-radius: 18px; background: #F3DED2; }
 .due-card .actions { margin-top: 10px; }
 .due-card .actions .button { padding-inline: 12px; }
 .next-card { padding: 11px 15px; }
@@ -91,9 +101,7 @@ h2 > svg { display: inline-block; margin-right: .4em; vertical-align: -.15em; }
 .next-card p { margin-top: 3px; font-size: 14px; }
 .next-summary { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .next-summary span { color: var(--muted); }
-.home-camera-wrap { display: grid; justify-items: center; align-content: center; gap: 10px; width: 100%; margin-top: 22px; padding-top: 8px; }
-.home-camera { width: clamp(132px, 34vw, 156px); min-height: 132px; aspect-ratio: 1; padding: 0; justify-self: center; margin: 0 auto; box-shadow: 0 0 0 14px var(--glow), 0 12px 26px rgba(82, 41, 20, .27); }
-.camera-label { text-align: center; color: var(--text); font-weight: 500; font-size: 14px; }
+.home-camera-wrap, .home-camera, .camera-label { display: none; }
 .auth-brand { text-align: center; margin: 10px 0 22px; }
 .auth-brand h1 { margin: 20px 0 6px; }
 .role-card { display: flex; align-items: center; gap: 14px; padding: 20px; margin-bottom: 14px; }

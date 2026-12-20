@@ -29,6 +29,17 @@ export function ColdCard({ alwaysShow = false }) {
   const canManage = Boolean(patient && (role === 'patient' || patient.linked) && ['normal', 'simulation', 'manual'].includes(source))
   const isSimulated = demo ? (mode === 'demo' || preferences.mode === 'cold') : source === 'simulation'
 
+  if (!alwaysShow) {
+    return <GlassCard className="cold-card stack">
+      <div className="spread">
+        <h2><Snowflake size={20} />{t('Cold Wave Care is active')}</h2>
+        {isSimulated && <span className="status status-snoozed">{t('Simulation active')}</span>}
+      </div>
+      <p>{t("You'll receive earlier reminders during cold weather.")}</p>
+      {patient?.linked && <small>{t('Earlier family alerts are enabled according to your reminder policy.')}</small>}
+    </GlassCard>
+  }
+
   return <GlassCard className="cold-card stack">
     <div className="spread">
       <h2><Snowflake size={21} />{t('Cold Wave Care')}</h2>
@@ -41,7 +52,7 @@ export function ColdCard({ alwaysShow = false }) {
       <p>{isActive ? (isSimulated ? t('Simulated cold wave') : data.patient?.city) : t('Normal reminders')} · {t('Notify family after')} {thresholds.escalation} {pluralUnit(thresholds.escalation, t('minute'), t('minutes'))}</p>
       {preferences.stock && <p>{t('Warn when')} {thresholds.stockDays} {pluralUnit(thresholds.stockDays, t('day'), t('days'))} {t('of medicine remain')}</p>}
     </> : <ReminderPolicyDetails />}
-    {alwaysShow && canManage && <div className="actions">
+    {canManage && <div className="actions">
       <Button variant={isActive ? 'soft' : 'primary'} disabled={pending} onClick={() => act(() => (
         demo ? run('mutate', 'preferences', { mode: isActive ? 'normal' : 'cold' }) : run('setColdWave', patient.id, !isActive)
       ))}>

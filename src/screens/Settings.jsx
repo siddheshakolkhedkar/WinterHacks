@@ -49,11 +49,12 @@ export default function Settings() {
       <div className="segments language-segments">{Object.entries(languages).map(([key, name]) =>
         <button type="button" key={key} lang={key} disabled={pending} aria-pressed={locale === key} onClick={() => act(() => change({ language: key }))}>{name}</button>)}</div>
     </GlassCard>
-    <GlassCard className="stack"><h2><Users size={20} />{t('My patients')}</h2>
-      <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name) : t('No caregiver linked')}</p>
+    <GlassCard className="stack"><h2><Users size={20} />{t(role === 'patient' ? 'My caregiver' : 'My patients')}</h2>
+      <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name)
+        : t(role === 'patient' ? 'Family notifications require a connected caregiver.' : 'No caregiver linked')}</p>
       <div className="actions">
         {role === 'caregiver' && <Button variant="soft" to="/patient-setup">{t('Manage patient')}</Button>}
-        {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Enter pairing code')}</Button>}
+        {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Connect with family')}</Button>}
       </div>
     </GlassCard>
     <GlassCard className="stack"><h2><Download size={20} />{t('Install app')}</h2>
@@ -73,7 +74,7 @@ export default function Settings() {
         </span>
       </div>
       <label className="switch-row">
-        <span>{t('Receive notifications')}</span>
+        <span>{t(role === 'patient' ? 'Receive medicine reminders' : 'Receive notifications')}</span>
         <input type="checkbox" role="switch" className="switch-input" disabled={pending} checked={preferences.notifications} onChange={event => {
           const checked = event.target.checked
           act(async () => {
@@ -91,7 +92,7 @@ export default function Settings() {
           else setSpeechEnabled(speech)
         }} />
       </label>
-      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Read reminders aloud'), locale))}>{t('Test voice')}</Button>}
+      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Read reminders aloud'), locale))}>{t('Listen to sample')}</Button>}
       {!isPushSupported() && <small>{t('Browser notifications are not supported in this browser.')}</small>}
     </GlassCard>
     <GlassCard className="stack cold-card"><h2><Snowflake size={20} />{t('Cold Wave Care')}</h2>

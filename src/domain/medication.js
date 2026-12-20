@@ -5,7 +5,7 @@ export const policy = Object.freeze({
 })
 
 export const statuses = {
-  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled',
+  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled', snoozed: 'Snoozed',
   correct: 'Correct', wrong: 'Wrong', uncertain: 'Not sure',
 }
 
