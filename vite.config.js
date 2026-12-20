@@ -26,8 +26,8 @@ export default defineConfig(({ mode }) => {
           }],
         },
         manifest: {
-          name: 'Medicine Assistant',
-          short_name: 'Medicine',
+          name: 'MediMitra',
+          short_name: 'MediMitra',
           start_url: './',
           display: 'standalone',
           orientation: 'portrait',

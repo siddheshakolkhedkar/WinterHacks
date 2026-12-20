@@ -71,7 +71,8 @@ export function StatusChip({ status, title }) {
 }
 
 export function PhotoTile({ medicine, onError, onLoad }) {
-  return <span className="photo-tile">{medicine.photo ? <img src={medicine.photo} alt={medicine.name + ' reference packaging'} referrerPolicy="no-referrer" onError={onError} onLoad={onLoad} /> : <Pill aria-hidden />}</span>
+  const { t } = useApp()
+  return <span className="photo-tile">{medicine.photo ? <img src={medicine.photo} alt={t('Reference packaging for {medicine}').replace('{medicine}', () => medicine.name)} referrerPolicy="no-referrer" onError={onError} onLoad={onLoad} /> : <Pill aria-hidden />}</span>
 }
 
 export function DoseRow({ dose, onClick }) {

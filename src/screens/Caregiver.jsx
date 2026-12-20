@@ -49,7 +49,7 @@ function PatientPicker({ disabled = false, onSelect }) {
 }
 
 function InviteCard({ invite, secret, patientId }) {
-  const { demo, run } = useApp()
+  const { demo, run, t } = useApp()
   const { act, error, pending } = useAction()
   const [copied, setCopied] = useState(false)
   const url = secret && new URL('#/invite/' + encodeURIComponent(secret.token), window.location.href).href
@@ -64,7 +64,7 @@ function InviteCard({ invite, secret, patientId }) {
           await navigator.clipboard.writeText(url); setCopied(true)
         })}><Copy size={17} />{copied ? 'Copied' : 'Copy link'}</Button>}
         {navigator.share && <Button variant="soft" disabled={pending} onClick={() => act(async () => {
-          try { await navigator.share({ title: 'Medicine Assistant invitation', url }) }
+          try { await navigator.share({ title: t('MediMitra invitation'), url }) }
           catch (failure) { if (failure.name !== 'AbortError') throw failure }
         })}><Share2 size={17} />Share</Button>}
       </div>

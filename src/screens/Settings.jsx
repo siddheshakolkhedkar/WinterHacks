@@ -23,7 +23,7 @@ function notificationStatusLabel({ demo, preferences, pushError, t }) {
 }
 
 export default function Settings() {
-  const { data, preferences, install, setInstall, run, demo, pushError, setPushEnabled, setSpeechEnabled, locale, t } = useApp()
+  const { data, preferences, install, setInstall, run, demo, pushError, setPushEnabled, setSpeechEnabled, locale, setLocale, t } = useApp()
   const { act, pending, error } = useAction()
   const [confirm, setConfirm] = useState('')
   const [unlinkId, setUnlinkId] = useState(null)
@@ -47,7 +47,7 @@ export default function Settings() {
     </GlassCard>}
     <GlassCard><h2><Languages size={20} />{t('Preferred language')}</h2>
       <div className="segments language-segments">{Object.entries(languages).map(([key, name]) =>
-        <button type="button" key={key} lang={key} disabled={pending} aria-pressed={locale === key} onClick={() => act(() => change({ language: key }))}>{name}</button>)}</div>
+        <button type="button" key={key} lang={key} aria-pressed={locale === key} onClick={() => setLocale(key)}>{name}</button>)}</div>
     </GlassCard>
     <GlassCard className="stack"><h2><Users size={20} />{t(role === 'patient' ? 'My caregiver' : 'My patients')}</h2>
       <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name)
@@ -64,13 +64,13 @@ export default function Settings() {
       </Button>
     </GlassCard>}
     <GlassCard className="stack"><h2><Download size={20} />{t('Install app')}</h2>
-      {installed ? <p>Medicine Assistant is installed.</p> :
+      {installed ? <p>{t('MediMitra is installed.')}</p> :
         <Button variant="soft" disabled={pending} onClick={() => act(async () => {
           if (!install) { setInstructions(!instructions); return }
           await install.prompt()
           setInstall(null)
         })}>{t(install ? 'Install app' : 'Installation help')}</Button>}
-      {instructions && <p>Open your browser menu and choose Install app or Add to Home Screen when available. On iPhone, use the Safari Share menu.</p>}
+      {instructions && <p>{t('Open the browser menu and choose Install app or Add to Home Screen. On iPhone, use the Safari Share menu.')}</p>}
     </GlassCard>
     <GlassCard className="stack">
       <div className="spread">
@@ -98,7 +98,7 @@ export default function Settings() {
           else setSpeechEnabled(speech)
         }} />
       </label>
-      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Read reminders aloud'), locale))}>{t('Listen to sample')}</Button>}
+      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak('MediMitra. ' + t('Read reminders aloud'), locale))}>{t('Listen to sample')}</Button>}
       {!isPushSupported() && <small>{t('Browser notifications are not supported in this browser.')}</small>}
     </GlassCard>
     <GlassCard className="stack cold-card"><h2><Snowflake size={20} />{t('Cold Wave Care')}</h2>
@@ -107,7 +107,7 @@ export default function Settings() {
           <option value="normal">{t('Normal')}</option><option value="weather">{t('Weather-triggered')}</option>
           <option value="cold">{t('Simulated cold wave')}</option><option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} {pluralUnit(policy.demo.escalation, t('minute'), t('minutes'))}</option>
         </select></label>
-        {preferences.mode === 'weather' && <small>Live weather activation will be available with the backend.</small>}
+        {preferences.mode === 'weather' && <small>{t('Live weather activation will be available with the backend.')}</small>}
       </> : <>
         <label>{t('Activation')}<select value={coldMode} disabled={pending || !canManageCold} onChange={event => {
           const active = event.target.value === 'simulation'
@@ -134,18 +134,18 @@ export default function Settings() {
         }}>{t('Unlink')}</Button>}
       </div>
     </GlassCard>
-    {demo && <GlassCard className="stack demo-panel"><h2>{t('Demo controls')}</h2><p>Load a separate sample workspace with preconfigured medicines, doses and history.</p>
-      <div className="actions">{['patient', 'caregiver'].map(item => <Button key={item} variant="soft" disabled={pending} onClick={() => act(async () => { await run('demo', item); navigate('/' + item) })}>Sample {item}</Button>)}</div>
+    {demo && <GlassCard className="stack demo-panel"><h2>{t('Demo controls')}</h2><p>{t('Load a sample workspace with medicines, doses and history.')}</p>
+      <div className="actions">{['patient', 'caregiver'].map(item => <Button key={item} variant="soft" disabled={pending} onClick={() => act(async () => { await run('demo', item); navigate('/' + item) })}>{t(item === 'patient' ? 'Sample patient' : 'Sample caregiver')}</Button>)}</div>
       {data.session.sample && data.patient?.linked && <Button variant="soft" disabled={pending} onClick={() => act(async () => {
         const other = role === 'patient' ? 'caregiver' : 'patient'
         await run('mutate', 'sample-role', { role: other }); navigate('/' + other)
-      })}>View this sample as {role === 'patient' ? 'caregiver' : 'patient'}</Button>}
+      })}>{t(role === 'patient' ? 'View this sample as caregiver' : 'View this sample as patient')}</Button>}
     </GlassCard>}
     <Notice>{t(error || pushError)}</Notice>
-    {confirm && <Confirm title={confirm === 'unlink' ? 'Unlink this relationship?' : 'Log out?'} onClose={() => setConfirm('')}
+    {confirm && <Confirm title={t(confirm === 'unlink' ? 'Unlink this relationship?' : 'Log out?')} onClose={() => setConfirm('')}
       onConfirm={async () => {
         if (confirm === 'unlink') await run('unlink', unlinkId)
         else { await run('signOut'); navigate('/start', { replace: true }) }
-      }}>{confirm === 'unlink' ? 'This ends caregiver access to the linked patient workspace.' : null}</Confirm>}
+      }}>{confirm === 'unlink' ? t('This ends caregiver access to the linked patient workspace.') : null}</Confirm>}
   </div>
 }

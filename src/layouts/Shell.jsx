@@ -12,7 +12,7 @@ const navigation = {
 
 export function BottomNav({ role, calendarAttention = false }) {
   const { t } = useApp()
-  return <nav className="glass bottom-nav" aria-label="Main navigation">
+  return <nav className="glass bottom-nav" aria-label={t('Main navigation')}>
     {navigation[role].map(([name, to, Icon]) => <NavLink key={name} to={to} end>
       <span className="nav-icon-wrap">
         <Icon size={20} aria-hidden />

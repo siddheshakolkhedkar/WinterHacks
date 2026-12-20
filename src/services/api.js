@@ -46,12 +46,12 @@ export function createApiService({
         ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
       })
     } catch {
-      throw new Error('Could not reach the Medicine Assistant service. Check your connection and try again.')
+      throw new Error('Could not reach MediMitra. Check your connection and try again.')
     }
     if (response.status === 204) return undefined
     const result = await response.json().catch(() => null)
     if (!response.ok) throw new ApiError(response.status, result?.detail)
-    if (result === null) throw new Error('The Medicine Assistant service returned an unexpected response.')
+    if (result === null) throw new Error('MediMitra returned an unexpected response.')
     return result
   }
 

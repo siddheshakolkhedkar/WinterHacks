@@ -21,9 +21,9 @@ import Settings from './screens/Settings.jsx'
 import { AppProvider, useApp } from './state/AppState.jsx'
 
 function Guard({ role, children }) {
-  const { data, error, load } = useApp()
-  if (!data) return <Shell plain title="Medicine Assistant"><GlassCard>
-    {error ? <><Notice>{error}</Notice><Button onClick={load}>Retry</Button></> : <p role="status">Loading workspace…</p>}
+  const { data, error, load, t } = useApp()
+  if (!data) return <Shell plain title="MediMitra"><GlassCard>
+    {error ? <><Notice>{t(error)}</Notice><Button onClick={load}>{t('Retry')}</Button></> : <p role="status">{t('Loading workspace…')}</p>}
   </GlassCard></Shell>
   const current = data.session?.role
   if (!current) return <Navigate replace to="/start" />

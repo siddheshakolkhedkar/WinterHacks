@@ -367,7 +367,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
             <div className="spread">
               <div>
                 <h2>{t('Add medicine')}</h2>
-                <small id={`${wizardId}-step`}>{data.patient?.name} · {t('Step')} {step} {t('of')} 3</small>
+                <small id={`${wizardId}-step`}>{data.patient?.name} · {t('Step {step} of 3').replace('{step}', step)}</small>
               </div>
               <Button variant="soft" className="icon-button" aria-label={t('Close')} onClick={requestClose}><X /></Button>
             </div>
@@ -529,7 +529,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
               <div className="form-pair">
                 <label>
                   <FieldLabel label="Quantity per dose" required={wizardSchedule.times.length > 0} />
-                  <input data-field="dose_quantity" type="text" inputMode="decimal" placeholder="e.g. 1"
+                  <input data-field="dose_quantity" type="text" inputMode="decimal" placeholder={t('e.g. 1')}
                     value={wizardSchedule.dose_quantity} aria-invalid={Boolean(fieldErrors.dose_quantity)}
                     onChange={event => {
                       setDirty(true)
@@ -574,7 +574,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
                 <Button variant="soft" onClick={() => {
                   setDirty(true)
                   setWizardSchedule(s => ({ ...s, times: [...s.times, ''] }))
-                }}><Plus size={17} />{t('+ Add another time')}</Button>
+                }}><Plus size={17} aria-hidden />{t('Add another time')}</Button>
               </fieldset>
 
               <div className="form-pair">
@@ -627,7 +627,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
               <label>
                 <FieldLabel label="Available quantity" optional />
                 <div className="unit-input-row">
-                  <input data-field="stock_quantity" inputMode="decimal" placeholder="e.g. 20"
+                  <input data-field="stock_quantity" inputMode="decimal" placeholder={t('e.g. 20')}
                     value={stock.stock_quantity} aria-invalid={Boolean(fieldErrors.stock_quantity)}
                     onChange={event => updateStock('stock_quantity', event.target.value)} />
                   {stockUnitLabel && <span className="unit-badge">{stockUnitLabel}</span>}
@@ -638,7 +638,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
               <label>
                 <FieldLabel label="Refill alert threshold" optional />
                 <div className="unit-input-row">
-                  <input data-field="low_stock_threshold" inputMode="decimal" placeholder="e.g. 5"
+                  <input data-field="low_stock_threshold" inputMode="decimal" placeholder={t('e.g. 5')}
                     value={stock.low_stock_threshold} aria-invalid={Boolean(fieldErrors.low_stock_threshold)}
                     onChange={event => updateStock('low_stock_threshold', event.target.value)} />
                   {thresholdUnitLabel && <span className="unit-badge">{thresholdUnitLabel}</span>}
@@ -698,7 +698,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
   // --- EDIT EXISTING MEDICINE ---
   return <Sheet title={t('Edit medicine')} onClose={() => { if (!pending) onClose() }}>
     {id && !current ? loadError ? <>
-      <Notice>{loadError}</Notice>
+      <Notice>{t(loadError)}</Notice>
       <Button variant="soft" onClick={() => { setLoadError(''); setLoadAttempt(value => value + 1) }}>{t('Retry')}</Button>
     </> : <p role="status">{t('Loading medicine…')}</p> : <>
       <form className="form-stack" onSubmit={submit(saveIdentity)}>
@@ -801,7 +801,7 @@ export default function MedicineEditor({ medicine, onClose, onRegistered, onUnce
             <div className="actions"><Button type="submit">{t('Save schedule')}</Button>
               <Button variant="soft" onClick={() => setSchedule(null)}>{t('Cancel')}</Button></div>
           </fieldset>
-        </form> : <div><Button variant="soft" disabled={pending} onClick={() => setSchedule({ id: null, fields: scheduleDraft(null, today) })}><Plus size={17} />{t('+ Add another time')}</Button></div>}
+        </form> : <div><Button variant="soft" disabled={pending} onClick={() => setSchedule({ id: null, fields: scheduleDraft(null, today) })}><Plus size={17} aria-hidden />{t('Add another time')}</Button></div>}
       </section>
       <Notice>{t(error)}</Notice>
       <Notice>{t(refreshError)}</Notice>

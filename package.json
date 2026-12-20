@@ -1,7 +1,7 @@
 {
   "name": "winterhacks",
   "version": "1.0.0",
-  "description": "Medicine Assistant hackathon frontend",
+  "description": "MediMitra hackathon frontend",
   "private": true,
   "scripts": {
     "dev": "vite",

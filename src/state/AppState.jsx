@@ -1,14 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { dateKey, getDoses, istDateKey, mapBackendDose, policy } from '../domain/medication.js'
 import { applyColdWaveStatus } from '../domain/reminders.js'
-import { translate } from '../i18n/index.js'
+import { languages, translate } from '../i18n/index.js'
 import { demo, service } from '../services/api.js'
 import { speak } from '../services/browser.js'
 import { subscribeToPush, syncPushSubscription, unsubscribeFromPush } from '../services/pushNotifications.js'
 
 const Context = createContext()
+const localeKey = 'medimitra.locale'
 
 export function AppProvider({ children }) {
+  const [locale, updateLocale] = useState(() => {
+    try {
+      const saved = localStorage.getItem(localeKey)
+      if (Object.hasOwn(languages, saved)) return saved
+    } catch { /* The browser may block localStorage. */ }
+    return 'en'
+  })
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => new Date())
@@ -255,7 +263,11 @@ export function AppProvider({ children }) {
     notifications: Boolean(sessionId && pushSession === sessionId),
     speech: speechKey && speech?.key === speechKey ? speech.enabled : Boolean(savedPreferences.speech),
   }
-  const locale = preferences.language ?? 'en'
+  function setLocale(next) {
+    if (!Object.hasOwn(languages, next)) return
+    updateLocale(next)
+    try { localStorage.setItem(localeKey, next) } catch { /* Keep the selection for this page. */ }
+  }
   const t = useCallback(key => translate(locale, key), [locale])
   const mode = preferences.mode === 'weather' ? (data?.weatherCold ? 'cold' : 'normal') : preferences.mode ?? 'normal'
   const thresholds = demo ? data?.policy?.[mode] ?? policy[mode] ?? policy.normal : {
@@ -290,8 +302,8 @@ export function AppProvider({ children }) {
       const message = t('Due') + ' · ' + dose.medicine.name + ' · ' + dose.time
       if (preferences.speech) speak(message, locale).catch(() => {})
       navigator.serviceWorker?.getRegistration().then(registration => {
-        if (registration) return registration.showNotification(t('Medicine Assistant'), { body: message, tag: key })
-        new Notification(t('Medicine Assistant'), { body: message, tag: key })
+        if (registration) return registration.showNotification('MediMitra', { body: message, tag: key })
+        new Notification('MediMitra', { body: message, tag: key })
       }).catch(() => {})
     }
   }, [data, doses, locale, now, preferences, run, t])
@@ -299,7 +311,7 @@ export function AppProvider({ children }) {
     && issuedInvite.patientId === data.patient?.id ? issuedInvite.secret : null
   return <Context.Provider value={{ data, error, load, run, now, today, doses, dosesLoading, dosesError, lastStockUpdate, setPushEnabled,
     pushError: pushError?.sessionId === sessionId ? pushError?.message : '', setSpeechEnabled,
-    dosesFor: day => day === today ? doses : dosesFor(day), locale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
+    dosesFor: day => day === today ? doses : dosesFor(day), locale, setLocale, t, preferences, mode, thresholds, install, setInstall, demo, invitationSecret }}>{children}</Context.Provider>
 }
 
 export const useApp = () => useContext(Context)

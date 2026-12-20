@@ -84,7 +84,7 @@ test('subscribeToPush and unsubscribeFromPush send CSRF header and handle missin
 
 test('service worker payload parsing and notification click target stay privacy-preserving and same-origin', () => {
   const fallback = parsePushPayload('not-json')
-  assert.equal(fallback.title, 'Medicine reminder')
+  assert.equal(fallback.title, 'MediMitra')
   assert.equal(fallback.data.url, '/#/patient')
 
   const malicious = parsePushPayload(JSON.stringify({

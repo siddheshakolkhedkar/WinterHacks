@@ -1,5 +1,5 @@
 (function () {
-  const DEFAULT_TITLE = 'Medicine reminder'
+  const DEFAULT_TITLE = 'MediMitra'
   const DEFAULT_BODY = 'Please open the app to check your scheduled medicine.'
   const DEFAULT_ICON = '/icons/icon-192.png'
   const DEFAULT_TARGET = '/#/patient'

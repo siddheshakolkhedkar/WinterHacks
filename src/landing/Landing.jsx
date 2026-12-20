@@ -40,7 +40,7 @@ const snowflakes = [
 ]
 
 export function Brand() {
-  return <span className="brand"><span className="brand-icon"><Snowflake size={20} /></span>Medicine Assistant</span>
+  return <span className="brand"><span className="brand-icon"><Snowflake size={20} /></span>MediMitra</span>
 }
 
 export default function Landing() {
@@ -60,7 +60,7 @@ export default function Landing() {
       ))}
     </div>
     <header className="glass landing-header">
-      <Link to="/" aria-label="Medicine Assistant home"><Brand /></Link>
+      <Link to="/" aria-label="MediMitra home"><Brand /></Link>
       <nav aria-label="Page sections">{[['How it works', 'how'], ['Features', 'features'], ['Cold Wave Care', 'cold']].map(([text, id]) =>
         <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start' })}>{text}</button>)}</nav>
       <Button to="/start">Try now <ArrowRight size={16} /></Button>
@@ -93,6 +93,6 @@ export default function Landing() {
       <Notice>{error}</Notice>
     </GlassCard>
     <GlassCard className="landing-callout"><div><h2>Ready to try it?</h2><p>Set up a medication schedule or join a caregiver’s invitation.</p></div><Button to="/start">Try now <ArrowRight size={16} /></Button></GlassCard>
-    <footer><p>Medicine Assistant helps you check medicine labels and follow your schedule.</p><p>Built for the WeMakeDevs × AWS Winter Hackathon.</p></footer>
+    <footer><p>MediMitra helps you check medicine labels and follow your schedule.</p><p>Built for the WeMakeDevs × AWS Winter Hackathon.</p></footer>
   </main>
 }
