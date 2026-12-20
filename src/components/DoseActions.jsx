@@ -5,7 +5,7 @@ import { formatDisplayTime, pluralUnit } from '../domain/medicineCatalog.js'
 import { isUuid } from '../domain/scanner.js'
 import { useApp } from '../state/AppState.jsx'
 
-export function DoseActions({ dose, compact = false, onRecorded }) {
+export function DoseActions({ dose, compact = false, quickOnly = false, onRecorded }) {
   const { data, demo, run, t, now } = useApp()
   const [confirmation, setConfirmation] = useState('')
   const [snoozeOpen, setSnoozeOpen] = useState(false)
@@ -41,15 +41,15 @@ export function DoseActions({ dose, compact = false, onRecorded }) {
   }
 
   return <>
-    <div className="actions">
+    <div className={quickOnly ? 'actions compact-med-actions' : 'actions'}>
       <Button disabled={pending} onClick={() => setConfirmation('taken')}>
-        <Check size={17} aria-hidden />{t("I've taken it")}
+        <Check size={17} aria-hidden />{t(quickOnly ? 'Taken' : "I've taken it")}
       </Button>
-      {compact && <Button variant="soft" disabled={pending || isSnoozed} onClick={() => setSnoozeOpen(true)}>
+      {compact && !quickOnly && <Button variant="soft" disabled={pending || isSnoozed} onClick={() => setSnoozeOpen(true)}>
         <AlarmClock size={17} aria-hidden />{t('Remind me later')}
       </Button>}
       <Button variant="soft" disabled={pending} onClick={() => setConfirmation('skipped')}>
-        <X size={17} aria-hidden />{t('Skip dose')}
+        <X size={17} aria-hidden />{t(quickOnly ? 'Skip' : 'Skip dose')}
       </Button>
     </div>
     <Notice>{t(error) || feedback}</Notice>

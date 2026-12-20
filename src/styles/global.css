@@ -119,10 +119,13 @@ h2 > svg { display: inline-block; margin-right: .4em; vertical-align: -.15em; }
 .compact-med-info { min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .compact-med-name { font-size: 1.15rem; font-weight: 600; color: var(--text); }
 .compact-med-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.compact-med-actions { margin-top: 2px; }
+.compact-med-actions .button { flex: 1; min-height: 44px; padding-inline: 14px; }
 .home-camera-stage { display: grid; justify-items: center; align-content: center; gap: 12px; margin: auto 0; padding: 8px 0; }
 .home-camera-circle { width: clamp(150px, 42vw, 172px); height: clamp(150px, 42vw, 172px); min-height: 150px; border-radius: 50%; padding: 0; box-shadow: 0 0 0 16px var(--glow), 0 12px 28px rgba(82, 41, 20, .27); animation: camera-breathe 3.6s ease-in-out infinite; }
 .home-camera-circle:active { transform: scale(0.97); }
 .home-camera-caption { text-align: center; font-weight: 500; color: var(--text); font-size: 16px; }
+.home-quick-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; width: 100%; }
 @keyframes camera-breathe {
   0%, 100% { box-shadow: 0 0 0 14px var(--glow), 0 12px 28px rgba(82, 41, 20, .27); }
   50% { box-shadow: 0 0 0 20px rgba(242, 160, 101, 0.3), 0 14px 30px rgba(82, 41, 20, .3); }

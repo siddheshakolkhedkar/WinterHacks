@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Camera, CheckCircle2, ChevronRight, Square, Volume2 } from 'lucide-react'
 import { Button, GlassCard, Notice, PhotoTile, StatusChip, useAction } from '../components/ui.jsx'
+import { DoseActions } from '../components/DoseActions.jsx'
 import { DoseDetailSheet } from '../components/DoseDetailSheet.jsx'
 import { dateKey, formatDate, label } from '../domain/medication.js'
 import { formatDisplayTime, pluralUnit } from '../domain/medicineCatalog.js'
@@ -94,6 +95,7 @@ export default function Home() {
             </div>
             <ChevronRight size={18} className="compact-med-chevron" aria-hidden />
           </button>
+          <DoseActions dose={featured} quickOnly />
         </GlassCard>
       ) : allTaken ? (
         <GlassCard className="compact-med-card">
@@ -126,6 +128,10 @@ export default function Home() {
         <Camera size={48} aria-hidden />
       </Button>
       <p className="home-camera-caption">{t('Is this the right medicine?')}</p>
+      <div className="home-quick-actions">
+        <Button to="/medicines?add=1" variant="primary">{t('Add medicine')}</Button>
+        <Button to="/medicines" variant="soft">{t('Medicines')}</Button>
+      </div>
     </div>
 
     {sheetOpen && sheetDose && <DoseDetailSheet
