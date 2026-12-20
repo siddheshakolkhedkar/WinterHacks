@@ -89,6 +89,101 @@ export function schedulePayload(draft) {
   }
 }
 
+export const STRENGTH_UNITS = ['mg', 'mcg', 'g', 'ml', 'IU', '%', 'mg/5ml', 'mcg/hr']
+export const FORMULATIONS = ['Tablet', 'Capsule', 'Syrup', 'Drops', 'Injection', 'Cream', 'Ointment', 'Inhaler', 'Powder', 'Patch', 'Solution', 'Other']
+export const DOSE_UNITS = ['tablet', 'capsule', 'ml', 'drop', 'puff', 'sachet', 'injection', 'application', 'unit']
+export const STOCK_UNITS = ['tablet', 'capsule', 'ml', 'bottle', 'tube', 'strip', 'sachet', 'vial', 'inhaler', 'unit']
+export const RELEASE_TYPES = ['Immediate release', 'Sustained release (SR)', 'Extended release (ER / XR)', 'Controlled release (CR)', 'Delayed release (DR)', 'Chewable', 'Dispersible']
+
+export function optionListWithValue(options, currentValue) {
+  const val = String(currentValue ?? '').trim()
+  if (!val || options.includes(val)) return options
+  return [val, ...options]
+}
+
+export function formatDisplayTime(hhmm) {
+  const match = String(hhmm ?? '').match(/^([01]?\d|2[0-3]):([0-5]\d)/)
+  if (!match) return hhmm || ''
+  const hour24 = Number(match[1])
+  const minute = match[2]
+  const suffix = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 || 12
+  return `${hour12}:${minute} ${suffix}`
+}
+
+export function pluralUnit(count, singular, plural) {
+  const n = Number(count)
+  if (n === 1) return singular
+  if (plural) return plural
+  const lower = String(singular ?? '').trim()
+  if (!lower) return ''
+  if (['ml', 'mg', 'mcg', 'g', 'iu', '%'].includes(lower.toLowerCase())) return lower
+  return lower.endsWith('s') ? lower : lower + 's'
+}
+
+export function validateMedicineStep1(draft, { aiAssisted = false, verified = false } = {}) {
+  const errors = {}
+  const name = nullable(draft.brand_name) || nullable(draft.generic_label)
+  if (!name) errors.brand_name = 'Enter the medicine name.'
+  const primary = draft.ingredients?.[0] ?? {}
+  if (!nullable(primary.strength) && !draft.ingredients?.some(i => nullable(i.strength))) {
+    errors.strength = 'Enter the strength printed on the label.'
+  }
+  const hasStrengthWithoutUnit = draft.ingredients?.some(i => nullable(i.strength) && !nullable(i.unit))
+  if (hasStrengthWithoutUnit) errors.unit = 'Choose a unit.'
+  if (aiAssisted && !verified) errors.verified = 'Confirm that you checked these details against the packaging.'
+  return errors
+}
+
+export function validateMedicineStep2(scheduleState) {
+  const errors = {}
+  const { times = [], dose_quantity, dose_unit, start_date, end_date } = scheduleState ?? {}
+  if (!times.length) return errors
+  if (times.some(t => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))) {
+    errors.times = 'Choose a reminder time.'
+  } else if (new Set(times).size !== times.length) {
+    errors.times = 'This time has already been added.'
+  }
+  const qty = nullable(dose_quantity)
+  if (!qty || !/^\d{1,10}(?:\.\d{1,4})?$/.test(qty) || Number(qty) <= 0) {
+    errors.dose_quantity = 'Enter a positive dose quantity.'
+  }
+  if (!nullable(dose_unit)) errors.dose_unit = 'Choose a unit.'
+  if (!start_date) errors.start_date = 'Choose a start date.'
+  if (end_date && start_date && end_date < start_date) {
+    errors.end_date = 'End date must be on or after the start date.'
+  }
+  return errors
+}
+
+export function validateMedicineStep3(stock) {
+  const errors = {}
+  const qty = nullable(stock.stock_quantity)
+  const threshold = nullable(stock.low_stock_threshold)
+  if (qty && !/^\d{1,10}(?:\.\d{1,4})?$/.test(qty)) {
+    errors.stock_quantity = 'Enter the quantity available.'
+  }
+  if (threshold && !/^\d{1,10}(?:\.\d{1,4})?$/.test(threshold)) {
+    errors.low_stock_threshold = 'Enter a valid refill alert threshold.'
+  }
+  if ((qty || threshold) && !nullable(stock.stock_unit)) {
+    errors.stock_unit = 'Choose a unit.'
+  }
+  return errors
+}
+
+export function estimateRemainingDays(stock, scheduleState) {
+  const qty = nullable(stock?.stock_quantity)
+  const stockUnit = nullable(stock?.stock_unit)?.toLowerCase()
+  const doseUnit = nullable(scheduleState?.dose_unit)?.toLowerCase()
+  const doseQty = nullable(scheduleState?.dose_quantity)
+  const timesCount = scheduleState?.times?.filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).length ?? 0
+  if (!qty || !stockUnit || !doseUnit || stockUnit !== doseUnit || !doseQty || !timesCount) return null
+  const daily = Number(doseQty) * timesCount
+  if (!Number.isFinite(daily) || daily <= 0) return null
+  return Math.floor(Number(qty) / daily)
+}
+
 export function signedPhotoExpiry(url) {
   try {
     const query = new URL(url).searchParams

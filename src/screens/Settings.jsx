@@ -1,14 +1,26 @@
 import React, { useState } from 'react'
-import { Bell, Download, Languages, LogOut, Snowflake, Users } from 'lucide-react'
+import { Bell, ChevronRight, Download, Languages, LogOut, Pill, Snowflake, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, useAction } from '../components/ui.jsx'
 import { ReminderPolicyDetails } from '../components/ColdCard.jsx'
 import PatientCredentialForm from '../components/PatientCredentialForm.jsx'
 import { policy } from '../domain/medication.js'
+import { pluralUnit } from '../domain/medicineCatalog.js'
 import { coldWaveMode } from '../domain/reminders.js'
 import { languages } from '../i18n/index.js'
 import { notificationPermission, speak } from '../services/browser.js'
+import { getNotificationPermission, isPushSupported } from '../services/pushNotifications.js'
 import { useApp } from '../state/AppState.jsx'
+
+function notificationStatusLabel({ demo, preferences, pushError, t }) {
+  if (pushError) return t('Subscription failed')
+  if (!isPushSupported()) return t('Unsupported browser')
+  const perm = getNotificationPermission()
+  if (perm === 'denied') return t('Permission blocked')
+  if (preferences.notifications && perm === 'granted') return t('Enabled and subscribed')
+  if (demo && preferences.notifications) return t('Enabled and subscribed')
+  return t('Permission required')
+}
 
 export default function Settings() {
   const { data, preferences, install, setInstall, run, demo, pushError, setPushEnabled, setSpeechEnabled, locale, t } = useApp()
@@ -33,20 +45,24 @@ export default function Settings() {
         await run('setupCredentials', fields)
       })} />
     </GlassCard>}
-    <GlassCard><h2><Languages size={20} />{t('My language')}</h2>
+    <GlassCard><h2><Languages size={20} />{t('Preferred language')}</h2>
       <div className="segments language-segments">{Object.entries(languages).map(([key, name]) =>
         <button type="button" key={key} lang={key} disabled={pending} aria-pressed={locale === key} onClick={() => act(() => change({ language: key }))}>{name}</button>)}</div>
     </GlassCard>
-    <GlassCard className="stack"><h2><Users size={20} />{t('Caregiver relationship')}</h2>
-      <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name) : t('No caregiver linked')}</p>
+    <GlassCard className="stack"><h2><Users size={20} />{t(role === 'patient' ? 'My caregiver' : 'My patients')}</h2>
+      <p>{data.patient?.linked ? (role === 'patient' ? data.caregiver?.name : data.patient.name)
+        : t(role === 'patient' ? 'Family notifications require a connected caregiver.' : 'No caregiver linked')}</p>
       <div className="actions">
-        {data.patient?.linked && <Button variant="soft" onClick={() => {
-          setUnlinkId(data.patient.linkId); setConfirm('unlink')
-        }}>{t('Unlink')}</Button>}
         {role === 'caregiver' && <Button variant="soft" to="/patient-setup">{t('Manage patient')}</Button>}
-        {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Enter pairing code')}</Button>}
+        {role === 'patient' && !data.patient?.linked && <Button variant="soft" to="/pair">{t('Connect with family')}</Button>}
       </div>
     </GlassCard>
+    {role === 'patient' && data.patient && <GlassCard>
+      <Button to="/medicines" variant="soft" className="shortcut-card" style={{ width: '100%' }}>
+        <span className="inline"><Pill size={20} aria-hidden /><span><strong>{t('My medicines')}</strong><small>{t('View and manage your medicines')}</small></span></span>
+        <ChevronRight size={20} aria-hidden />
+      </Button>
+    </GlassCard>}
     <GlassCard className="stack"><h2><Download size={20} />{t('Install app')}</h2>
       {installed ? <p>Medicine Assistant is installed.</p> :
         <Button variant="soft" disabled={pending} onClick={() => act(async () => {
@@ -56,28 +72,40 @@ export default function Settings() {
         })}>{t(install ? 'Install app' : 'Installation help')}</Button>}
       {instructions && <p>Open your browser menu and choose Install app or Add to Home Screen when available. On iPhone, use the Safari Share menu.</p>}
     </GlassCard>
-    <GlassCard className="stack"><h2><Bell size={20} />{t('Notification preferences')}</h2>
-      <label className="toggle"><input type="checkbox" disabled={pending} checked={preferences.notifications} onChange={event => {
-        const checked = event.target.checked
-        act(async () => {
-          if (!demo) return setPushEnabled(checked)
-          if (checked) await notificationPermission()
-          await change({ notifications: checked })
-        })
-      }} />{t('Browser notifications')}</label>
-      <label className="toggle"><input type="checkbox" disabled={pending} checked={preferences.speech} onChange={event => {
-        const speech = event.target.checked
-        if (demo) act(() => change({ speech }))
-        else setSpeechEnabled(speech)
-      }} />{t('Spoken reminders')}</label>
-      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Spoken reminders'), locale))}>{t('Test spoken playback')}</Button>}
-      <small>{t(demo ? 'Reminder playback and notifications depend on browser support and an open app.' : 'Browser notifications require a supported browser.')}</small>
+    <GlassCard className="stack">
+      <div className="spread">
+        <h2><Bell size={20} />{t('Notification preferences')}</h2>
+        <span className={'status ' + (preferences.notifications ? 'status-taken' : 'status-unconfirmed')}>
+          {notificationStatusLabel({ demo, preferences, pushError, t })}
+        </span>
+      </div>
+      <label className="switch-row">
+        <span>{t(role === 'patient' ? 'Receive medicine reminders' : 'Receive notifications')}</span>
+        <input type="checkbox" role="switch" className="switch-input" disabled={pending} checked={preferences.notifications} onChange={event => {
+          const checked = event.target.checked
+          act(async () => {
+            if (!demo) return setPushEnabled(checked)
+            if (checked) await notificationPermission()
+            await change({ notifications: checked })
+          })
+        }} />
+      </label>
+      <label className="switch-row">
+        <span>{t('Read reminders aloud')}</span>
+        <input type="checkbox" role="switch" className="switch-input" disabled={pending} checked={preferences.speech} onChange={event => {
+          const speech = event.target.checked
+          if (demo) act(() => change({ speech }))
+          else setSpeechEnabled(speech)
+        }} />
+      </label>
+      {preferences.speech && <Button variant="soft" disabled={pending} onClick={() => act(() => speak(t('Medicine Assistant') + '. ' + t('Read reminders aloud'), locale))}>{t('Listen to sample')}</Button>}
+      {!isPushSupported() && <small>{t('Browser notifications are not supported in this browser.')}</small>}
     </GlassCard>
     <GlassCard className="stack cold-card"><h2><Snowflake size={20} />{t('Cold Wave Care')}</h2>
       {demo ? <>
         <label>{t('Activation')}<select value={preferences.mode} disabled={pending} onChange={event => { const mode = event.target.value; act(() => change({ mode })) }}>
           <option value="normal">{t('Normal')}</option><option value="weather">{t('Weather-triggered')}</option>
-          <option value="cold">{t('Simulated cold wave')}</option><option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} min</option>
+          <option value="cold">{t('Simulated cold wave')}</option><option value="demo">{t('Simulated cold wave')} · {policy.demo.escalation} {pluralUnit(policy.demo.escalation, t('minute'), t('minutes'))}</option>
         </select></label>
         {preferences.mode === 'weather' && <small>Live weather activation will be available with the backend.</small>}
       </> : <>
@@ -93,10 +121,19 @@ export default function Settings() {
         </select></label>
         {patient && <ReminderPolicyDetails />}
       </>}
-      {[['stock', 'Early stock warnings'], ['warm', 'Keep-warm message']].map(([key, name]) => <label className="toggle" key={key}>
-        <input type="checkbox" disabled={pending || !demo} checked={preferences[key]} onChange={event => { const value = event.target.checked; act(() => change({ [key]: value })) }} />{t(name)}</label>)}
+      {demo && [['stock', 'Early stock warnings'], ['warm', 'Keep-warm message']].map(([key, name]) => <label className="switch-row" key={key}>
+        <span>{t(name)}</span>
+        <input type="checkbox" role="switch" className="switch-input" disabled={pending} checked={preferences[key]} onChange={event => { const value = event.target.checked; act(() => change({ [key]: value })) }} />
+      </label>)}
     </GlassCard>
-    <div><Button variant="soft" onClick={() => setConfirm('logout')}><LogOut size={17} />{t('Log out')}</Button></div>
+    <GlassCard className="stack">
+      <div className="actions">
+        <Button variant="soft" onClick={() => setConfirm('logout')}><LogOut size={17} />{t('Log out')}</Button>
+        {data.patient?.linked && <Button variant="soft" onClick={() => {
+          setUnlinkId(data.patient.linkId); setConfirm('unlink')
+        }}>{t('Unlink')}</Button>}
+      </div>
+    </GlassCard>
     {demo && <GlassCard className="stack demo-panel"><h2>{t('Demo controls')}</h2><p>Load a separate sample workspace with preconfigured medicines, doses and history.</p>
       <div className="actions">{['patient', 'caregiver'].map(item => <Button key={item} variant="soft" disabled={pending} onClick={() => act(async () => { await run('demo', item); navigate('/' + item) })}>Sample {item}</Button>)}</div>
       {data.session.sample && data.patient?.linked && <Button variant="soft" disabled={pending} onClick={() => act(async () => {

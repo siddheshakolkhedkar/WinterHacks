@@ -5,7 +5,7 @@ export const policy = Object.freeze({
 })
 
 export const statuses = {
-  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled',
+  upcoming: 'Upcoming', due: 'Due', taken: 'Taken', skipped: 'Skipped', unconfirmed: 'Unconfirmed', cancelled: 'Cancelled', snoozed: 'Snoozed',
   correct: 'Correct', wrong: 'Wrong', uncertain: 'Not sure',
 }
 
@@ -46,6 +46,8 @@ export function mapBackendDose(item, now = new Date(), medicines = []) {
     starts,
     status,
     backendStatus: item.status,
+    mealInstruction: snap.meal_instruction || null,
+    instructions: snap.instructions || null,
     snoozedUntil: item.snoozed_until ? new Date(item.snoozed_until).getTime() : undefined,
     referenceImages: item.reference_images ?? [],
     medicine: {
@@ -73,7 +75,15 @@ export function formatDate(date, locale, options = { weekday: 'long', day: 'nume
 }
 
 export function label(medicine) {
-  return medicine.ingredients.map(({ name, strength, unit }) => [name, strength, unit].filter(Boolean).join(' ')).join(' + ')
+  const medName = String(medicine?.name ?? '').trim().toLowerCase()
+  return (medicine?.ingredients ?? [])
+    .map(({ name, strength, unit }) => {
+      const ingName = String(name ?? '').trim()
+      const showName = ingName && ingName.toLowerCase() !== medName ? ingName : ''
+      return [showName, strength, unit].filter(Boolean).join(' ')
+    })
+    .filter(Boolean)
+    .join(' + ')
 }
 
 export function stockDays(medicine) {

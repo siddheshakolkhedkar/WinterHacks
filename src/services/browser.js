@@ -37,10 +37,15 @@ export async function notificationPermission() {
   if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked. You can change this in your browser settings.')
 }
 
+export function stopSpeaking() {
+  window.speechSynthesis?.cancel()
+}
+
 export function speak(message, locale) {
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return Promise.reject(new Error('Audio is unavailable. Read the information on screen.'))
+  window.speechSynthesis.cancel()
   return new Promise((resolve, reject) => {
-    const utterance = new SpeechSynthesisUtterance(message)
+    const utterance = new window.SpeechSynthesisUtterance(message)
     utterance.lang = locale === 'en' ? 'en-IN' : locale + '-IN'
     utterance.onend = resolve
     utterance.onerror = () => reject(new Error('Audio could not play. Read the information on screen.'))
