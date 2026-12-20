@@ -1,9 +1,19 @@
 import React, { useEffect, useState } from 'react'
-import { BellRing } from 'lucide-react'
+import { BellRing, RefreshCw } from 'lucide-react'
 import { loadPatientAlerts } from '../domain/reminders.js'
 import { service } from '../services/api.js'
 import { useApp } from '../state/AppState.jsx'
 import { Button, GlassCard, Notice, useAction } from './ui.jsx'
+
+function relativeTime(isoString, locale, t) {
+  const diffSec = Math.round((Date.now() - new Date(isoString).getTime()) / 1000)
+  if (!Number.isFinite(diffSec) || diffSec < 60) return t('Just now')
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m ${t('ago')}`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ${t('ago')}`
+  return new Date(isoString).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+}
 
 export default function CaregiverAlerts({ patient }) {
   const { data, locale, run, t } = useApp()
@@ -53,29 +63,26 @@ export default function CaregiverAlerts({ patient }) {
     .map(row => row.medicine_id))
   const estimates = unreadOnly ? [] : data.alerts.filter(row => row.kind === 'low_stock' && !stockAlerts.has(row.medicine_id))
   return <GlassCard className="stack">
-    <div className="spread"><h2><BellRing size={20} />{t('Recent alerts')}</h2>
-      {patient && <Button variant="soft" disabled={pending} onClick={() => act(async () => {
+    <div className="spread"><h2><BellRing size={20} />{t('Important family alerts')}</h2>
+      {patient && <Button className="icon-button" variant="soft" aria-label={t('Refresh alerts')} disabled={pending} onClick={() => act(async () => {
         try { await run('refresh') }
         finally { setAttempt(value => value + 1) }
-      })}>{t('Refresh alerts')}</Button>}
+      })}><RefreshCw size={17} /></Button>}
     </div>
-    {patientId && <label className="toggle"><input type="checkbox" checked={unreadOnly} disabled={pending} onChange={event => {
-      setAlerts(null)
-      setFailure('')
-      setUnreadOnly(event.target.checked)
-    }} />{t('Unread only')}</label>}
+    {patientId && <div className="segments compact-segments" role="group" aria-label={t('Filter alerts')}>
+      <button type="button" aria-pressed={!unreadOnly} disabled={pending} onClick={() => { setAlerts(null); setFailure(''); setUnreadOnly(false) }}>{t('All')}</button>
+      <button type="button" aria-pressed={unreadOnly} disabled={pending} onClick={() => { setAlerts(null); setFailure(''); setUnreadOnly(true) }}>{t('Unread')}</button>
+    </div>}
     <Notice>{t(error || failure)}</Notice>
     {patientId && alerts === null && !failure ? <p role="status">{t('Loading alerts…')}</p> :
-      !visible.length && !estimates.length && !failure && <p>{t('No recent alerts.')}</p>}
+      !visible.length && !estimates.length && !failure && <p>{t("You're all caught up.")}</p>}
     {estimates.map(alert => <p className="notice" key={alert.medicine_id}>
       {[alert.brand_name, t('Low stock'), `${alert.estimated_days_remaining} ${t('days remaining')}`].filter(Boolean).join(' · ')}
     </p>)}
     {visible.map(alert => <div className="alert-row stack" key={alert.id}>
       <div className="spread"><strong>{alert.title}</strong><small>{t(alert.read_at ? 'Read' : 'Unread')}</small></div>
       <p>{alert.message}</p>
-      <div className="spread"><time dateTime={alert.created_at}>
-        {new Date(alert.created_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
-      </time>
+      <div className="spread"><time dateTime={alert.created_at}>{relativeTime(alert.created_at, locale, t)}</time>
         {!alert.read_at && <Button variant="soft" disabled={pending} onClick={() => act(async () => {
           const response = await service.markNotificationRead(alert.id)
           setAlerts(items => items.map(item => item.id === alert.id ? response.notification : item))

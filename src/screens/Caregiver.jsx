@@ -4,6 +4,7 @@ import { Button, DoseRow, GlassCard, Notice, useAction } from '../components/ui.
 import { ColdCard } from '../components/ColdCard.jsx'
 import CaregiverAlerts from '../components/CaregiverAlerts.jsx'
 import { stockDays } from '../domain/medication.js'
+import { formatDisplayTime, pluralUnit } from '../domain/medicineCatalog.js'
 import { languages } from '../i18n/index.js'
 import { service } from '../services/api.js'
 import { useApp } from '../state/AppState.jsx'
@@ -121,22 +122,62 @@ export default function Caregiver() {
   const patient = data.patient
   const invite = pendingInvitation(data.invitations, now)
   const state = !patient ? 'No patient yet' : patient.linked ? 'Active' : invite ? 'Invitation pending' : patient.unlinked ? 'Unlinked' : 'Ready to invite'
+  const actionableDoses = doses.filter(dose => dose.status !== 'cancelled')
+  const counts = {
+    taken: actionableDoses.filter(d => d.status === 'taken').length,
+    due: actionableDoses.filter(d => d.status === 'due').length,
+    upcoming: actionableDoses.filter(d => d.status === 'upcoming').length,
+    skipped: actionableDoses.filter(d => d.status === 'skipped').length,
+    unconfirmed: actionableDoses.filter(d => d.status === 'unconfirmed').length,
+  }
   const low = (demo && patient && (mode === 'normal' || preferences.stock) ? data.medicines : []).filter(medicine => !medicine.archived && stockDays(medicine) !== null && stockDays(medicine) <= thresholds.stockDays)
-  return <div className="stack"><Greeting name={data.session.name} />
-    <GlassCard className="stack"><div className="media-row"><span className="photo-tile"><UserRound /></span><div><h2>{patient?.name ?? state}</h2><p>{[patient?.city, patient && state].filter(Boolean).join(' · ') || 'Set up a profile to share a medication schedule.'}</p></div></div>
+  const apiLow = !demo ? (data.alerts ?? []).filter(row => row.kind === 'low_stock') : []
+
+  return <div className="stack">
+    <Greeting name={data.session.name} />
+    <GlassCard className="stack patient-compact">
+      <div className="media-row">
+        <span className="photo-tile"><UserRound /></span>
+        <div>
+          <h2>{patient?.name ?? t(state)}</h2>
+          <small>{[patient?.city, patient && t(state)].filter(Boolean).join(' · ') || t('Set up a profile to share a medication schedule.')}</small>
+        </div>
+        <Button variant="soft" to="/patient-setup">{patient ? t('Manage patient') : t('Set up patient')}</Button>
+      </div>
       {!demo && <PatientPicker />}
-      <Button variant="soft" to="/patient-setup">{patient ? t('Manage patient') : 'Set up patient'}</Button>
     </GlassCard>
-    {patient && <GlassCard><h2>{t('Today’s doses')}</h2>{doses.length ? doses.map(dose => <DoseRow key={dose.id} dose={dose} />) : <p>{t('No doses scheduled')}</p>}</GlassCard>}
-    <ColdCard />
-    {demo ? <GlassCard><h2><BellRing size={20} />{t('Recent alerts')}</h2>
+
+    {patient && <GlassCard className="stack">
+      <div className="spread">
+        <h2>{t("Today's progress")}</h2>
+        <strong>{counts.taken} {t('of')} {actionableDoses.length} {t('doses taken')}</strong>
+      </div>
+      <progress max={Math.max(1, actionableDoses.length)} value={counts.taken} aria-label={t("Today's progress")} />
+      <div className="progress-meta">
+        {[['taken', 'Taken'], ['due', 'Due'], ['upcoming', 'Upcoming'], ['skipped', 'Skipped'], ['unconfirmed', 'Unconfirmed']].map(([key, label]) =>
+          <span key={key} className={'status status-' + key}>{counts[key]} {t(label)}</span>)}
+      </div>
+    </GlassCard>}
+
+    {demo ? <GlassCard className="stack"><h2><BellRing size={20} />{t('Important family alerts')}</h2>
       <small>Demo alerts · Visible in this workspace</small>
-      {!data.alerts.length && !low.length && <p>{t('No recent alerts.')}</p>}
-      {low.map(medicine => <p className="notice" key={medicine.id}>{medicine.name} · Low stock · {stockDays(medicine)} days remaining</p>)}
+      {!data.alerts.length && !low.length && <p>{t("You're all caught up.")}</p>}
       {data.alerts.slice(0, 5).map(alert => <p className="alert-row" key={alert.key}>
         {alert.medicine} · {alert.type === 'scan-help' ? 'Help requested' : 'Dose unconfirmed'} · {alert.time}
       </p>)}
     </GlassCard> : <CaregiverAlerts key={`${data.session.id}:${patient?.id}:${patient?.linked}`} patient={patient} />}
-    {data.updated && <p className="form-note">Last updated {new Date(data.updated).toLocaleString()}</p>}
+
+    {patient && <GlassCard className="stack">
+      <h2>{t("Today's medication schedule")}</h2>
+      {actionableDoses.length ? actionableDoses.map(dose => <DoseRow key={dose.id} dose={{ ...dose, time: formatDisplayTime(dose.time) }} />) : <p>{t('No doses scheduled')}</p>}
+    </GlassCard>}
+
+    <ColdCard alwaysShow />
+
+    {(low.length > 0 || apiLow.length > 0) && <GlassCard className="stack">
+      <h2>{t('Low-stock warnings')}</h2>
+      {low.map(medicine => <p className="notice" key={medicine.id}>{medicine.name} · {stockDays(medicine)} {pluralUnit(stockDays(medicine), t('day'), t('days'))} {t('remaining')}</p>)}
+      {apiLow.map(alert => <p className="notice" key={alert.medicine_id}>{[alert.brand_name, `${alert.estimated_days_remaining} ${t('days remaining')}`].filter(Boolean).join(' · ')}</p>)}
+    </GlassCard>}
   </div>
 }

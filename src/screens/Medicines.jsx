@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
-import { Camera, Pencil, Plus, X } from 'lucide-react'
+import { Camera, MoreHorizontal, Pencil, Plus, X } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Confirm, GlassCard, Notice, PhotoTile, Sheet, useAction } from '../components/ui.jsx'
 import { label, stockDays } from '../domain/medication.js'
+import { formatDisplayTime, pluralUnit } from '../domain/medicineCatalog.js'
 import { service } from '../services/api.js'
 import { photoData } from '../services/browser.js'
 import { useApp } from '../state/AppState.jsx'
@@ -79,20 +80,48 @@ function MedicineForm({ medicine, onClose }) {
 
 function MedicineRow({ medicine, onEdit, onArchive }) {
   const { demo, t } = useApp()
+  const [menuOpen, setMenuOpen] = useState(false)
   const days = demo ? stockDays(medicine) : null
   const scale = Math.max(7, days ?? 0)
   const images = medicine.images ?? []
   const reference = images.find(image => image.is_primary && image.url) ?? images.find(image => image.url) ?? images[0]
-  const times = demo ? medicine.times : [...new Set((medicine.daily_schedules ?? [])
+  const rawTimes = demo ? medicine.times : [...new Set((medicine.daily_schedules ?? [])
     .filter(row => row.is_active).map(row => row.scheduled_time.slice(0, 5)))]
+  const formattedTimes = rawTimes.map(formatDisplayTime)
+  const incompleteLegacy = !demo && medicine.identity_status === 'unconfirmed'
+  const isLowStock = !demo && medicine.stock_quantity != null && medicine.low_stock_threshold != null
+    && Number(medicine.stock_quantity) <= Number(medicine.low_stock_threshold)
+
   return <GlassCard className="medicine-row stack">
-    <div className="media-row">{demo ? <PhotoTile medicine={medicine} /> : <ReferencePhoto medicine={medicine} reference={reference} />}
-      <div><h2>{medicine.name}</h2><small>{demo ? label(medicine) : medicine.display_strength}</small><p>{times.join(' · ')}</p></div>
-      {onEdit && <Button className="icon-button" variant="soft" aria-label={t('Edit') + ' ' + medicine.name} onClick={onEdit}><Pencil size={19} /></Button>}</div>
-    {days !== null && <div><progress max={scale} value={days} aria-label={medicine.name + ' estimated days of stock'} /><small>{medicine.stock} units · {days} estimated days remaining</small></div>}
-    {!demo && medicine.stock_quantity != null && <small>{t('Stock')} · {medicine.stock_quantity} {medicine.stock_unit}
-      {medicine.low_stock_threshold != null && <> · {t('Low-stock threshold')} {medicine.low_stock_threshold}</>}</small>}
-    {onArchive && <Button className="outline-button" variant="soft" onClick={onArchive}>{t('Discontinue')}</Button>}
+    <div className="media-row">
+      {demo ? <PhotoTile medicine={medicine} /> : <ReferencePhoto medicine={medicine} reference={reference} />}
+      <div>
+        <h2>{medicine.name}</h2>
+        <small>{[demo ? label(medicine) : (medicine.display_strength || medicine.generic_label), medicine.formulation].filter(Boolean).join(' · ')}</small>
+        <p>{formattedTimes.length ? formattedTimes.join(' · ') : t('No reminder time added')}</p>
+      </div>
+      {onEdit && <div className="actions">
+        <Button className="icon-button" variant="soft" aria-label={t('Edit') + ' ' + medicine.name} onClick={onEdit}><Pencil size={18} /></Button>
+        {onArchive && <div className="more-actions-wrap">
+          <Button className="icon-button" variant="soft" aria-label={t('More actions') + ' ' + medicine.name} aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(open => !open)}><MoreHorizontal size={18} /></Button>
+        </div>}
+      </div>}
+    </div>
+    {menuOpen && onArchive && <div className="menu-popover">
+      <Button variant="soft" onClick={() => { setMenuOpen(false); onArchive() }}>{t('Discontinue')}</Button>
+    </div>}
+    {incompleteLegacy && <p className="notice">{t('Review medicine details')}</p>}
+    {!formattedTimes.length && onEdit && <div><Button variant="soft" onClick={onEdit}>{t('Add schedule')}</Button></div>}
+    {days !== null && <div><progress max={scale} value={days} aria-label={medicine.name + ' estimated days of stock'} />
+      <small>{medicine.stock} {pluralUnit(medicine.stock, t('unit'))} · {days} {pluralUnit(days, t('day'), t('days'))} {t('remaining')}</small></div>}
+    {!demo && (medicine.stock_quantity != null && medicine.stock_unit ? <div className="spread">
+      <div>
+        <small>{medicine.stock_quantity} {pluralUnit(medicine.stock_quantity, medicine.stock_unit)} {t('remaining')}</small>
+        {medicine.low_stock_threshold != null && <small>{t('Refill alert at')} {medicine.low_stock_threshold} {pluralUnit(medicine.low_stock_threshold, medicine.stock_unit)}</small>}
+      </div>
+      {isLowStock && <span className="status status-unconfirmed">{t('Low stock')}</span>}
+    </div> : <small>{t('Stock not tracked')}</small>)}
   </GlassCard>
 }
 
@@ -127,16 +156,23 @@ export default function Medicines() {
     }
   }
   function open(medicine) { setEdit({ medicine, patientId }) }
-  return <div className="stack medicines-screen">
+  return <div className="stack">
+    <div className="spread">
+      <div><small>{data.patient.name}</small></div>
+      <Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} />{t('+ Add medicine')}</Button>
+    </div>
     {refreshError && <div><Notice>{t(refreshError)}</Notice><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Retry workspace refresh')}</Button></div>}
     {checkNeeded && !editor && <GlassCard className="stack">
       <Notice>{t('Registration may have saved. Check the medicine list before starting another registration.')}</Notice>
       <div><Button variant="soft" disabled={pending} onClick={() => act(refresh)}>{t('Check medicine list')}</Button></div>
     </GlassCard>}
-    {!active.length && <GlassCard><h2>{t('No active medicines')}</h2><p>{t('Use the add button to register a medicine and its schedule.')}</p></GlassCard>}
+    {!active.length && <GlassCard className="stack">
+      <h2>{t('No medicines added yet')}</h2>
+      <p>{t('Add your first medicine')}</p>
+      <div><Button disabled={checkNeeded} onClick={() => open(null)}><Plus size={18} />{t('+ Add medicine')}</Button></div>
+    </GlassCard>}
     {active.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} onEdit={() => open(medicine)} onArchive={() => setArchive({ medicine, patientId })} />)}
     {archived.length > 0 && <section className="stack"><h2>{t('Archived medicines')}</h2>{archived.map(medicine => <MedicineRow key={medicine.id} medicine={medicine} />)}</section>}
-    <Button variant="accent" className="fab icon-button" aria-label={t('Add medicine')} disabled={checkNeeded} onClick={() => open(null)}><Plus size={29} /></Button>
     {editor && editor.patientId === patientId && (demo
       ? <MedicineForm medicine={editor.medicine} onClose={closeEditor} />
       : <MedicineEditor medicine={editor.medicine} onClose={closeEditor} onRegistered={patientRegistration ? closeEditor : undefined}
@@ -148,7 +184,7 @@ export default function Medicines() {
         await refresh()
       }
     }}>
-      {t('Previous dose records will stay in the calendar.')}
+      {t('Previous dose records will stay in the calendar, and future reminders will stop.')}
     </Confirm>}
   </div>
 }

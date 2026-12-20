@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, DoseRow, GlassCard, Notice, PhotoTile, Sheet, StatusChip } from '../components/ui.jsx'
 import { DoseActions } from '../components/DoseActions.jsx'
 import { dateKey, formatDate, label, mapBackendDose, parseDay } from '../domain/medication.js'
+import { formatDisplayTime, pluralUnit } from '../domain/medicineCatalog.js'
 import { service } from '../services/api.js'
 import { useApp } from '../state/AppState.jsx'
 
@@ -75,6 +76,7 @@ function PatientCalendar() {
   }
   function recorded() { setOpen(''); setRetry(value => value + 1) }
   return <div className="stack">
+    {data.patient && <small>{data.patient.name}</small>}
     <GlassCard>
       <header className="spread"><h2 aria-live="polite">{formatDate(month, locale, { month: 'long', year: 'numeric' })}</h2><div className="actions">
         <Button className="icon-button" variant="soft" aria-label={t('Previous month')} onClick={() => changeMonth(-1)}><ChevronLeft size={20} /></Button>
@@ -99,8 +101,8 @@ function PatientCalendar() {
       <div className="actions calendar-legend">{statusOrder.map(status => <StatusChip key={status} status={status} />)}</div>
     </GlassCard>
     <GlassCard><h2>{formatDate(parseDay(selected), locale)}</h2>
-      {dayLoading ? <p role="status">{t('Loading doses...')}</p> : doses.length ? doses.map(dose => <DoseRow key={dose.id} dose={dose} onClick={() => setOpen(dose.id)} />) :
-        !loadError && <p>{t('No doses scheduled')}</p>}
+      {dayLoading ? <p role="status">{t('Loading doses...')}</p> : doses.length ? doses.map(dose => <DoseRow key={dose.id} dose={{ ...dose, time: formatDisplayTime(dose.time) }} onClick={() => setOpen(dose.id)} />) :
+        !loadError && <p>{t('No doses scheduled for this day')}</p>}
       {loadError && <><Notice>{t(loadError)}</Notice><Button variant="soft" onClick={async () => {
         if (selected === today) await run('refresh').catch(() => {})
         setRetry(value => value + 1)
@@ -108,7 +110,7 @@ function PatientCalendar() {
     </GlassCard>
     {detail && <Sheet centered title={t('Dose details')} onClose={() => setOpen('')}>
       <div className="media-row"><PhotoTile medicine={detail.medicine} /><div><strong>{detail.medicine.name}</strong><p>{label(detail.medicine)}</p></div><StatusChip status={detail.status} /></div>
-      <p>{detail.time} · {detail.medicine.quantity} × {detail.medicine.form} · {detail.medicine.release}</p>
+      <p>{formatDisplayTime(detail.time)} · {detail.medicine.quantity} × {pluralUnit(detail.medicine.quantity, detail.medicine.form)}{detail.medicine.release ? ' · ' + detail.medicine.release : ''}</p>
       {data.session.role === 'patient' && <DoseActions dose={detail} onRecorded={recorded} />}
     </Sheet>}
   </div>
